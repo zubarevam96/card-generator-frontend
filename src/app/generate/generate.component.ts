@@ -50,7 +50,7 @@ export class GenerateComponent {
   get gridTemplateColumns(): string {
     const left = this.showProperties ? `${this.leftWidth}px` : `${this.collapsedRailWidth}px`;
     const right = this.showTemplates ? `${this.rightWidth}px` : `${this.collapsedRailWidth}px`;
-    return `${left} ${this.dividerWidth}px 1fr ${this.dividerWidth}px ${right}`;
+    return `${left} ${this.dividerWidth}px minmax(0, 1fr) ${this.dividerWidth}px ${right}`;
   }
 
   toggleProperties(): void {
