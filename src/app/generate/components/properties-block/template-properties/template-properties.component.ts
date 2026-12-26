@@ -1,6 +1,7 @@
-import { Component, AfterViewInit } from '@angular/core';
+import { Component, AfterViewInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import { CanvasService } from '../../../../services/canvas.service';
 import { CardStorageService } from '../../../../services/card-storage.service';
 import { Template } from '../../../../models/template.model';
@@ -14,60 +15,80 @@ declare var CodeMirror: any; // CodeMirror global
   templateUrl: './template-properties.component.html',
   styleUrls: ['./template-properties.component.css']
 })
-export class TemplatePropertiesComponent implements AfterViewInit {
+export class TemplatePropertiesComponent implements AfterViewInit, OnDestroy {
+  private static codeMirrorLoad?: Promise<void>;
+
   templateName = '';
   selectedTemplate: Template | null = null;
   selectedCanvasId: string = '';
+  editorFailed = false;
   private editor: any = null;
+  private destroyed = false;
+  private readonly subscriptions = new Subscription();
 
   constructor(
     private canvasService: CanvasService,
     private cardStorageService: CardStorageService
   ) {
-    this.loadCodeMirror();
-
-    this.canvasService.selectedTemplate$.subscribe((template: Template | null) => {
+    this.subscriptions.add(this.canvasService.selectedTemplate$.subscribe((template: Template | null) => {
       if (template) {
         this.selectedTemplate = template;
         this.templateName = template.name;
         setTimeout(() => this.setEditorContent(template.templateHtml), 0);
       }
-    });
+    }));
 
-    this.canvasService.selectedCanvas$.subscribe(canvas => (this.selectedCanvasId = canvas.id));
+    this.subscriptions.add(
+      this.canvasService.selectedCanvas$.subscribe(canvas => (this.selectedCanvasId = canvas.id))
+    );
   }
 
   ngAfterViewInit() {
-    setTimeout(() => this.initializeEditor(), 100);
+    TemplatePropertiesComponent.loadCodeMirror()
+      .then(() => {
+        // The panel may have been closed while the editor was loading.
+        if (!this.destroyed) this.initializeEditor();
+      })
+      .catch(error => {
+        console.error(error);
+        this.editorFailed = true;
+      });
   }
 
-  private loadCodeMirror() {
-    if ((window as any).CodeMirror) {
-      return; // Already loaded
-    }
+  ngOnDestroy() {
+    this.destroyed = true;
+    this.subscriptions.unsubscribe();
+  }
 
-    // Load CodeMirror CSS
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.css';
-    document.head.appendChild(link);
+  /** Load CodeMirror and its HTML mode once, however many times the editor is opened. */
+  private static loadCodeMirror(): Promise<void> {
+    TemplatePropertiesComponent.codeMirrorLoad ??= (async () => {
+      const base = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2';
+      if (!(window as any).CodeMirror) {
+        for (const path of ['codemirror.min.css', 'theme/eclipse.min.css']) {
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = `${base}/${path}`;
+          document.head.appendChild(link);
+        }
+        await TemplatePropertiesComponent.loadScript(`${base}/codemirror.min.js`);
+      }
+      await TemplatePropertiesComponent.loadScript(`${base}/mode/xml/xml.min.js`);
+    })().catch(error => {
+      TemplatePropertiesComponent.codeMirrorLoad = undefined; // Allow a retry on the next open
+      throw error;
+    });
+    return TemplatePropertiesComponent.codeMirrorLoad;
+  }
 
-    // Load HTML mode CSS for better syntax highlighting
-    const modeLink = document.createElement('link');
-    modeLink.rel = 'stylesheet';
-    modeLink.href = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/eclipse.min.css';
-    document.head.appendChild(modeLink);
-
-    // Load CodeMirror script
-    const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.js';
-    script.onload = () => {
-      // Load HTML mode
-      const htmlMode = document.createElement('script');
-      htmlMode.src = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/mode/xml/xml.min.js';
-      document.head.appendChild(htmlMode);
-    };
-    document.head.appendChild(script);
+  private static loadScript(src: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error(`Failed to load ${src}`));
+      document.head.appendChild(script);
+    });
   }
 
   private initializeEditor() {

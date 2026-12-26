@@ -196,3 +196,13 @@
     color: #444;
     font-size: 13px;
 }
+
+
+.storage-warning {
+    margin-bottom: 12px;
+    padding: 12px 16px;
+    border: 1px solid #b3261e;
+    border-radius: 6px;
+    background: #fdecea;
+    color: #7a1a14;
+}

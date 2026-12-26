@@ -4,6 +4,7 @@ import { Card } from '../models/card.model';
 import { Template } from '../models/template.model';
 import { Canvas } from '../models/canvas.model';
 import { generateGuid } from '../shared/id-utils';
+import { LocalStorageWriterService } from './local-storage-writer.service';
 
 @Injectable({
   providedIn: 'root'
@@ -25,7 +26,7 @@ export class CardStorageService {
   private cardsSubject = new BehaviorSubject<Card[]>(this.loadCardsFromStorage());
   cards$ = this.cardsSubject.asObservable();
 
-  constructor() {
+  constructor(private storageWriter: LocalStorageWriterService) {
     this.startHashDaemon();
   }
 
@@ -580,7 +581,7 @@ export class CardStorageService {
 
   saveCanvases(canvases: Canvas[]) {
     this.canvasesSubject.next(canvases);
-    localStorage.setItem('savedCanvases', JSON.stringify(canvases));
+    this.storageWriter.write('savedCanvases', JSON.stringify(canvases));
   }
 
   private loadCanvasesFromStorage(): Canvas[] {
@@ -617,10 +618,10 @@ export class CardStorageService {
   }
 
   private saveCardsToStorage() {
-    localStorage.setItem('savedCards', JSON.stringify(this.cardsSubject.value));
+    this.storageWriter.write('savedCards', JSON.stringify(this.cardsSubject.value));
   }
 
   private saveTemplatesToStorage() {
-    localStorage.setItem('savedTemplates', JSON.stringify(this.templatesSubject.value));
+    this.storageWriter.write('savedTemplates', JSON.stringify(this.templatesSubject.value));
   }
 }

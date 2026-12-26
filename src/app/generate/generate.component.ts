@@ -5,6 +5,7 @@ import { CanvasBlockComponent } from './components/canvas-block/canvas-block.com
 import { TemplatesBlockComponent } from './components/templates-block/templates-block.component';
 import { ImagesLibraryComponent } from '../images-library/images-library.component';
 import { AliasLibraryComponent } from '../alias-library/alias-library.component';
+import { LocalStorageWriterService } from '../services/local-storage-writer.service';
 import { LoggingModalComponent } from '../shared/logging-modal/logging-modal.component';
 
 @Component({
@@ -23,6 +24,7 @@ import { LoggingModalComponent } from '../shared/logging-modal/logging-modal.com
   styleUrls: ['./generate.component.css']
 })
 export class GenerateComponent {
+  readonly hasUnsavedChanges$;
   activeTab: 'canvas' | 'images' | 'aliases' = 'canvas';
   showLoggingModal = false;
   
@@ -40,6 +42,10 @@ export class GenerateComponent {
   private draggingSide: 'left' | 'right' | null = null;
   private dragStartX = 0;
   private dragStartWidth = 0;
+
+  constructor(storageWriter: LocalStorageWriterService) {
+    this.hasUnsavedChanges$ = storageWriter.hasUnsavedChanges$;
+  }
 
   get gridTemplateColumns(): string {
     const left = this.showProperties ? `${this.leftWidth}px` : `${this.collapsedRailWidth}px`;

@@ -10,7 +10,6 @@ type TemplateUpdateJob = {
   templateId: string;
   newTemplateHtml: string;
   newKeys: Set<string>;
-  removed: Set<string>;
   renameMap: { [oldKey: string]: string };
   newDefaults: { [key: string]: string };
   cards: Card[];
@@ -47,7 +46,7 @@ export class CanvasService {
   private selectedTemplateSubject = new BehaviorSubject<Template | null>(null);
   selectedTemplate$ = this.selectedTemplateSubject.asObservable();
 
-  private placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|\d+)\s*}}/g;
+  private placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|(\d+))\s*}}/g;
 
   private templateUpdateToken = 0;
   private templateUpdateJobs = new Map<string, TemplateUpdateJob>();
@@ -297,7 +296,7 @@ export class CanvasService {
     this.placeholderRegex.lastIndex = 0;
     while ((match = this.placeholderRegex.exec(template.templateHtml)) !== null) {
       const key = match[1];
-      const defaultVal = match[2] ?? match[0].split('=')[1].trim();
+      const defaultVal = match[2] ?? match[3];
       newDefaults[key] = defaultVal;
     }
 
@@ -309,7 +308,6 @@ export class CanvasService {
       templateId: template.id,
       newTemplateHtml,
       newKeys,
-      removed,
       renameMap,
       newDefaults,
       cards: allCards,
@@ -379,12 +377,8 @@ export class CanvasService {
       }
     }
 
-    for (const key of job.removed) {
-      if (!job.renameMap[key]) {
-        delete updatedVariables[key];
-        delete updatedFontSizes[key];
-      }
-    }
+    // Values of removed placeholders stay on the card. A placeholder also counts as removed while it
+    // is half-typed in the editor, so deleting its value here would lose the user's text.
 
     return new Card(
       card.name,

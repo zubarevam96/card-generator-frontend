@@ -1,3 +1,9 @@
+<div class="storage-warning" role="alert" *ngIf="hasUnsavedChanges$ | async">
+    <strong>Your latest changes are not saved.</strong>
+    The browser's storage is full, so they will be lost when you close or reload this tab.
+    Export your canvases as JSON, then remove large images from cards or aliases to free up space.
+</div>
+
 <div class="global-tabs">
     <button 
         class="global-tab" 

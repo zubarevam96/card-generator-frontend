@@ -17,8 +17,8 @@ export class Canvas {
         name: string = 'Canvas',
         cardWidth: number = 250,
         cardHeight: number = 350,
-        canvasWidth: number = 595,
-        canvasHeight: number = 842,
+        canvasWidth: number = 794, // A4 at 96 px per inch
+        canvasHeight: number = 1123,
         distanceBetweenCards: number = 5,
         distanceFromBorders: number = 10,
         id?: string,
@@ -46,6 +46,19 @@ export class Canvas {
 
     get hash(): string {
         return this.hashValue;
+    }
+
+    /** Why cards cannot be laid out on this canvas, or null if they can. */
+    get layoutError(): string | null {
+        const sizes = [this.cardWidth, this.cardHeight, this.canvasWidth, this.canvasHeight];
+        if (!sizes.every(size => Number.isFinite(size) && size > 0)) {
+            return 'Card and canvas width and height must be greater than 0.';
+        }
+        // Clearing a distance field stores null, which the layout treats as 0.
+        if ([this.distanceBetweenCards, this.distanceFromBorders].some(distance => distance < 0)) {
+            return 'Distances cannot be negative.';
+        }
+        return null;
     }
 
     refreshHash() {

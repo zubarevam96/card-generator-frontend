@@ -22,12 +22,15 @@ export class PdfExportService {
   async exportCardsToPdf(
     cards: Card[],
     canvas: Canvas,
-    filename: string = 'cards',
-    options?: { fallbackWindow?: Window | null }
+    filename: string = 'cards'
   ): Promise<void> {
     if (cards.length === 0) {
       this.loggingService.log('exporting', 'error', 'No cards to export');
       return;
+    }
+
+    if (canvas.layoutError) {
+      throw new Error(canvas.layoutError);
     }
 
     this.loggingService.log('exporting', 'info', 'Starting PDF export', {
@@ -63,7 +66,7 @@ export class PdfExportService {
 
     // Generate PDF with multiple pages
     try {
-      await this.createMultiPagePdf(pages, canvas, cardsPerRow, filename, options?.fallbackWindow);
+      await this.createMultiPagePdf(pages, canvas, cardsPerRow, filename);
     } catch (error) {
       this.loggingService.log('exporting', 'error', 'PDF export failed', {
         error: this.serializeError(error)
@@ -79,8 +82,7 @@ export class PdfExportService {
     pages: Card[][],
     canvas: Canvas,
     cardsPerRow: number,
-    filename: string,
-    fallbackWindow?: Window | null
+    filename: string
   ): Promise<void> {
     const mmToPt = (mm: number) => (mm * 72) / 25.4;
     const canvasWidthMm = canvas.canvasWidth * 0.264583;
@@ -159,7 +161,7 @@ export class PdfExportService {
     const pdfBuffer = new ArrayBuffer(pdfBytes.byteLength);
     new Uint8Array(pdfBuffer).set(pdfBytes);
     const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
-    this.triggerDownload(blob, `${filename}.pdf`, fallbackWindow);
+    this.triggerDownload(blob, `${filename}.pdf`);
 
     this.loggingService.log('exporting', 'info', 'PDF export completed', {
       pages: pages.length,
@@ -496,12 +498,9 @@ export class PdfExportService {
     return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
   }
 
-  private triggerDownload(blob: Blob, filename: string, fallbackWindow?: Window | null): void {
+  private triggerDownload(blob: Blob, filename: string): void {
     try {
       saveAs(blob, filename);
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.close();
-      }
       this.loggingService.log('exporting', 'debug', 'Triggered download with FileSaver', {
         filename,
         bytes: blob.size
@@ -519,9 +518,6 @@ export class PdfExportService {
 
     if (navigatorWithLegacyDownload.msSaveOrOpenBlob) {
       navigatorWithLegacyDownload.msSaveOrOpenBlob(blob, filename);
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.close();
-      }
       return;
     }
 
@@ -538,9 +534,6 @@ export class PdfExportService {
       link.click();
       document.body.removeChild(link);
       clicked = true;
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.close();
-      }
     } catch (error) {
       this.loggingService.log('exporting', 'error', 'Anchor download failed, trying new-tab fallback', {
         error: this.serializeError(error)
@@ -548,17 +541,8 @@ export class PdfExportService {
     }
 
     if (!clicked) {
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.location.href = url;
-        this.loggingService.log('exporting', 'info', 'Opened PDF in fallback tab', {
-          filename
-        });
-        // Keep URL alive long enough for fallback tab to load.
-        setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
-        return;
-      }
-
-      const opened = window.open(url, '_blank', 'noopener,noreferrer');
+      // No 'noopener' here: with it, window.open returns null even when the tab opens.
+      const opened = window.open(url, '_blank');
       if (!opened) {
         this.loggingService.log('exporting', 'error', 'Browser blocked PDF download fallback', {
           filename

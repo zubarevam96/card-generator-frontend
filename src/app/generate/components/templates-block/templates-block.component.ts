@@ -71,7 +71,7 @@ export class TemplatesBlockComponent {
 
   loadTemplate(template: Template) {
     // Parse placeholders like {{key="default"}}, allowing hyphens in keys
-    const placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|\d+)\s*}}/g;
+    const placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|(\d+))\s*}}/g;
     const variables: { [key: string]: string } = {};
     let match;
 
@@ -79,7 +79,7 @@ export class TemplatesBlockComponent {
     placeholderRegex.lastIndex = 0;
     while ((match = placeholderRegex.exec(template.templateHtml)) !== null) {
       const key = match[1];
-      const defaultVal = match[2] ?? match[0].split('=')[1].trim();
+      const defaultVal = match[2] ?? match[3];
       if (!variables[key]) {
         variables[key] = defaultVal;
       }
