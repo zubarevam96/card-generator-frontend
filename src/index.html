@@ -5,9 +5,16 @@
   <title>CardGeneratorFrontend</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Design printable card sheets from HTML templates and export them to PDF. Runs entirely in the browser.">
+  <link rel="alternate" type="text/markdown" href="llms.txt" title="Guide for AI agents and scripts">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
 </head>
 <body>
   <app-root></app-root>
+  <noscript>
+    <h1>Card Generator</h1>
+    <p>Design printable card sheets from HTML templates and export them to PDF. This app needs JavaScript.</p>
+    <p>AI agents and scripts: the <a href="llms.txt">automation guide</a> describes the JSON format and the <code>window.cardGenerator</code> API.</p>
+  </noscript>
 </body>
 </html>
