@@ -112,6 +112,9 @@ export class TemplatesBlockComponent {
   }
 
   deleteTemplate(template: Template) {
+    const cardCount = this.getLinkedCards(template.id).length;
+    const note = cardCount > 0 ? ` Cards made from it (${cardCount}) are kept, but lose their link to it.` : '';
+    if (!confirm(`Delete template "${template.name}"?${note}`)) return;
     this.cardStorageService.deleteTemplate(template.id);
     this.loggingService.log('templates-block', 'info', 'Deleted template', { templateId: template.id });
   }

@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { Card } from '../models/card.model';
 import { Template } from '../models/template.model';
 import { Canvas } from '../models/canvas.model';
@@ -26,8 +26,30 @@ export class CardStorageService {
   private cardsSubject = new BehaviorSubject<Card[]>(this.loadCardsFromStorage());
   cards$ = this.cardsSubject.asObservable();
 
+  private hasUncommittedCards = false;
+  private reloadedSubject = new Subject<void>();
+  /** Emits after data saved by another tab has been loaded. */
+  reloaded$ = this.reloadedSubject.asObservable();
+
   constructor(private storageWriter: LocalStorageWriterService) {
+    this.storageWriter
+      .externalChanges('savedCanvases', 'savedTemplates', 'savedCards')
+      .subscribe(key => this.reloadFromOtherTab(key));
     this.startHashDaemon();
+  }
+
+  private reloadFromOtherTab(key: string) {
+    // A template update is still being applied to the cards; committing it saves them shortly.
+    if (key === 'savedCards' && this.hasUncommittedCards) return;
+
+    try {
+      if (key === 'savedCanvases') this.canvasesSubject.next(this.loadCanvasesFromStorage());
+      if (key === 'savedTemplates') this.templatesSubject.next(this.loadTemplatesFromStorage());
+      if (key === 'savedCards') this.cardsSubject.next(this.loadCardsFromStorage());
+      this.reloadedSubject.next();
+    } catch (error) {
+      console.error(`Ignoring unreadable ${key} from another tab`, error);
+    }
   }
 
   // For backward compatibility
@@ -157,6 +179,7 @@ export class CardStorageService {
     });
 
     this.cardsSubject.next(current);
+    this.hasUncommittedCards = true;
     if (saveNow) {
       this.saveCardsToStorage();
     }
@@ -276,6 +299,9 @@ export class CardStorageService {
   }
 
   private processHashDaemonTick() {
+    // Leave it to the tab in use: saving here could overwrite what is being typed there.
+    if (!document.hasFocus()) return;
+
     let remaining = this.hashDaemonBatchSize;
     if (remaining <= 0) return;
 
@@ -618,6 +644,7 @@ export class CardStorageService {
   }
 
   private saveCardsToStorage() {
+    this.hasUncommittedCards = false;
     this.storageWriter.write('savedCards', JSON.stringify(this.cardsSubject.value));
   }
 

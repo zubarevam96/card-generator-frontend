@@ -6,6 +6,7 @@ import { Card } from '../models/card.model';
 import { Canvas } from '../models/canvas.model';
 import { AliasService } from './alias.service';
 import { LoggingService } from './logging.service';
+import { sanitizeCardHtml } from '../shared/sanitize-card-html';
 
 @Injectable({
   providedIn: 'root'
@@ -209,7 +210,7 @@ export class PdfExportService {
       cardDiv.style.backgroundColor = '#fff';
       cardDiv.style.position = 'relative';
       cardDiv.style.zIndex = '10';
-      cardDiv.innerHTML = this.aliasService.applyAliasesToHtml(card.renderedHtml);
+      cardDiv.innerHTML = sanitizeCardHtml(this.aliasService.applyAliasesToHtml(card.renderedHtml));
       container.appendChild(cardDiv);
 
     });

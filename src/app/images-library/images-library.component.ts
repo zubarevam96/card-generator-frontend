@@ -15,7 +15,7 @@ export class ImagesLibraryComponent {
     return this.imageLibrary.images$;
   }
   isUploading = false;
-  copiedId: number | null = null;
+  copiedId: ImageAsset['id'] | null = null;
 
   constructor(private imageLibrary: ImageLibraryService) {}
 
@@ -25,17 +25,23 @@ export class ImagesLibraryComponent {
 
     this.isUploading = true;
     try {
-      await this.imageLibrary.addFiles(input.files);
-    } catch (error) {
-      console.error('Failed to add images', error);
+      const failed = await this.imageLibrary.addFiles(input.files);
+      if (failed.length > 0) {
+        alert(`These images could not be saved: ${failed.join(', ')}`);
+      }
     } finally {
       input.value = '';
       this.isUploading = false;
     }
   }
 
-  deleteImage(id: number) {
-    this.imageLibrary.deleteImage(id);
+  async deleteImage(id: ImageAsset['id']) {
+    try {
+      await this.imageLibrary.deleteImage(id);
+    } catch (error) {
+      console.error('Failed to delete image', error);
+      alert('The image could not be deleted. Please try again.');
+    }
   }
 
   async copyUrl(image: ImageAsset) {

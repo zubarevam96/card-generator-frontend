@@ -17,6 +17,7 @@ export class AliasService {
 
   constructor(private storageWriter: LocalStorageWriterService) {
     this.loadAliases();
+    this.storageWriter.externalChanges(this.storageKey).subscribe(() => this.loadAliases());
   }
 
   private loadAliases(): void {

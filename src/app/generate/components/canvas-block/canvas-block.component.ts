@@ -11,6 +11,7 @@ import { CardStorageService } from '../../../services/card-storage.service';
 import { JsonModalComponent } from '../../../shared/json-modal/json-modal.component';
 import { AliasService } from '../../../services/alias.service';
 import { LoggingService } from '../../../services/logging.service';
+import { sanitizeCardHtml } from '../../../shared/sanitize-card-html';
 
 @Component({
   selector: 'app-canvas-block',
@@ -36,6 +37,7 @@ export class CanvasBlockComponent {
   jsonModalTitle = '';
   jsonModalContent = '';
 
+  private previewCache?: { html: string; safe: SafeHtml };
   private safeHtmlCache = new Map<string, { rendered: string; safe: SafeHtml }>();
 
   private placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|(\d+))\s*}}/g;
@@ -131,7 +133,7 @@ export class CanvasBlockComponent {
       return cached.safe;
     }
     const resolvedHtml = this.aliasService.applyAliasesToHtml(rendered);
-    const safe = this.sanitizer.bypassSecurityTrustHtml(resolvedHtml);
+    const safe = this.sanitizer.bypassSecurityTrustHtml(sanitizeCardHtml(resolvedHtml));
     this.safeHtmlCache.set(card.id, { rendered, safe });
     return safe;
   }
@@ -145,7 +147,14 @@ export class CanvasBlockComponent {
       html = html.replace(new RegExp(`{{${key}}}`, 'g'), value);
     }
     const resolvedHtml = this.aliasService.applyAliasesToHtml(html);
-    return this.sanitizer.bypassSecurityTrustHtml(resolvedHtml);
+    // Runs on every change detection, so only sanitize again when the HTML changes.
+    if (this.previewCache?.html !== resolvedHtml) {
+      this.previewCache = {
+        html: resolvedHtml,
+        safe: this.sanitizer.bypassSecurityTrustHtml(sanitizeCardHtml(resolvedHtml))
+      };
+    }
+    return this.previewCache.safe;
   }
 
   private parseTemplateHtml(html: string): { cleanedHtml: string; variables: { [key: string]: string } } {
@@ -376,7 +385,9 @@ export class CanvasBlockComponent {
       templateOriginalId: template?.originalId,
       templateHash: card.templateHash,
       canvasId: card.canvasId,
-      hash: card.hash
+      hash: card.hash,
+      // Without its template, the card's own HTML is the only copy of its design.
+      ...(template ? {} : { templateHtml: card.templateHtml })
     };
   }
 }

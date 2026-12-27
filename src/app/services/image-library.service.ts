@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { ImageAsset } from '../models/image-asset.model';
+import { generateGuid } from '../shared/id-utils';
 
 @Injectable({
   providedIn: 'root'
@@ -12,74 +13,90 @@ export class ImageLibraryService {
   private imagesSubject = new BehaviorSubject<ImageAsset[]>([]);
   images$ = this.imagesSubject.asObservable();
 
-  constructor() {
-    void this.initializeImages();
-  }
+  /** Null when IndexedDB is unavailable; images are then kept in localStorage. */
+  private db: IDBDatabase | null = null;
+  /** Changes wait for this, or the initial load would overwrite them. */
+  private readonly ready = this.initializeImages();
 
   getImages(): ImageAsset[] {
     return this.imagesSubject.value;
   }
 
-  async addFiles(files: FileList | File[]): Promise<void> {
-    const fileArray = Array.isArray(files) ? files : Array.from(files);
-    await Promise.all(fileArray.map(file => this.addFile(file)));
+  /** Save each file as an image. Returns the names of the files that could not be saved. */
+  async addFiles(files: FileList | File[]): Promise<string[]> {
+    const fileArray = Array.from(files);
+    await this.ready;
+
+    const failed: string[] = [];
+    for (const file of fileArray) {
+      try {
+        await this.addFile(file);
+      } catch (error) {
+        console.error(`Failed to save image ${file.name}`, error);
+        failed.push(file.name);
+      }
+    }
+    return failed;
   }
 
-  deleteImage(id: number) {
+  async deleteImage(id: ImageAsset['id']): Promise<void> {
+    await this.ready;
     const updated = this.imagesSubject.value.filter(img => img.id !== id);
+    await this.save(updated, store => store.delete(id));
     this.imagesSubject.next(updated);
-    void this.persist(updated);
   }
 
-  private addFile(file: File): Promise<void> {
+  private async addFile(file: File): Promise<void> {
+    const image: ImageAsset = {
+      id: generateGuid(),
+      name: file.name,
+      dataUrl: await this.readAsDataUrl(file),
+      createdAt: new Date().toISOString()
+    };
+    const updated = [...this.imagesSubject.value, image];
+    await this.save(updated, store => store.add(image));
+    this.imagesSubject.next(updated);
+  }
+
+  private readAsDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = async () => {
-        const dataUrl = reader.result as string;
-        const newImage: ImageAsset = {
-          id: Date.now() + Math.floor(Math.random() * 1000),
-          name: file.name,
-          dataUrl,
-          createdAt: new Date().toISOString()
-        };
-
-        const updated = [...this.imagesSubject.value, newImage];
-        this.imagesSubject.next(updated);
-        try {
-          await this.persist(updated);
-          resolve();
-        } catch (error) {
-          reject(error);
-        }
-      };
+      reader.onload = () => resolve(reader.result as string);
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(file);
     });
   }
 
-  private async initializeImages(): Promise<void> {
-    const images = await this.loadFromStorage();
-    this.imagesSubject.next(images);
+  /**
+   * With IndexedDB only the changed image is written, so that two open tabs cannot erase each
+   * other's images. The localStorage fallback can only store the whole list.
+   */
+  private async save(images: ImageAsset[], change: (store: IDBObjectStore) => void): Promise<void> {
+    if (this.db) {
+      await this.runInTransaction(this.db, change);
+    } else {
+      localStorage.setItem(this.storageKey, JSON.stringify(images));
+    }
   }
 
-  private async loadFromStorage(): Promise<ImageAsset[]> {
-    if (this.isIndexedDbAvailable()) {
-      try {
-        const fromDb = await this.loadFromIndexedDb();
-        if (fromDb.length > 0) return fromDb;
-
-        const legacy = this.loadFromLocalStorage();
-        if (legacy.length > 0) {
-          await this.persistToIndexedDb(legacy);
-          this.clearLocalStorage();
-        }
-        return legacy;
-      } catch (error) {
-        console.error('Failed to load images from IndexedDB', error);
+  private async initializeImages(): Promise<void> {
+    let images = this.loadFromLocalStorage();
+    try {
+      const db = await this.openDb();
+      if (images.length > 0) {
+        // Move images saved by older versions, or while IndexedDB was unavailable.
+        await this.runInTransaction(db, store => images.forEach(image => store.put(image)));
+        localStorage.removeItem(this.storageKey);
       }
+      images = await this.loadFromIndexedDb(db);
+      this.db = db;
+    } catch (error) {
+      console.error('IndexedDB is unavailable, keeping images in localStorage', error);
     }
 
-    return this.loadFromLocalStorage();
+    // IndexedDB returns images in id order.
+    images.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    this.imagesSubject.next(images);
   }
 
   private loadFromLocalStorage(): ImageAsset[] {
@@ -92,35 +109,6 @@ export class ImageLibraryService {
       console.error('Failed to parse saved images', e);
       return [];
     }
-  }
-
-  private clearLocalStorage() {
-    localStorage.removeItem(this.storageKey);
-  }
-
-  private async persist(images: ImageAsset[]): Promise<void> {
-    if (this.isIndexedDbAvailable()) {
-      try {
-        await this.persistToIndexedDb(images);
-        return;
-      } catch (error) {
-        console.error('Failed to save images to IndexedDB', error);
-      }
-    }
-
-    this.persistToLocalStorage(images);
-  }
-
-  private persistToLocalStorage(images: ImageAsset[]) {
-    try {
-      localStorage.setItem(this.storageKey, JSON.stringify(images));
-    } catch (error) {
-      console.error('Failed to save images to localStorage', error);
-    }
-  }
-
-  private isIndexedDbAvailable(): boolean {
-    return typeof indexedDB !== 'undefined';
   }
 
   private openDb(): Promise<IDBDatabase> {
@@ -137,38 +125,21 @@ export class ImageLibraryService {
     });
   }
 
-  private loadFromIndexedDb(): Promise<ImageAsset[]> {
-    return new Promise(async (resolve, reject) => {
-      try {
-        const db = await this.openDb();
-        const tx = db.transaction(this.storeName, 'readonly');
-        const store = tx.objectStore(this.storeName);
-        const request = store.getAll();
-        request.onsuccess = () => resolve((request.result as ImageAsset[]) ?? []);
-        request.onerror = () => reject(request.error);
-      } catch (error) {
-        reject(error);
-      }
+  private loadFromIndexedDb(db: IDBDatabase): Promise<ImageAsset[]> {
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(this.storeName, 'readonly').objectStore(this.storeName).getAll();
+      request.onsuccess = () => resolve(request.result as ImageAsset[]);
+      request.onerror = () => reject(request.error);
     });
   }
 
-  private persistToIndexedDb(images: ImageAsset[]): Promise<void> {
-    return new Promise(async (resolve, reject) => {
-      try {
-        const db = await this.openDb();
-        const tx = db.transaction(this.storeName, 'readwrite');
-        const store = tx.objectStore(this.storeName);
-        const clearRequest = store.clear();
-        clearRequest.onerror = () => reject(clearRequest.error);
-        clearRequest.onsuccess = () => {
-          images.forEach(image => store.put(image));
-        };
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      } catch (error) {
-        reject(error);
-      }
+  private runInTransaction(db: IDBDatabase, change: (store: IDBObjectStore) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(this.storeName, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+      change(tx.objectStore(this.storeName));
     });
   }
 }

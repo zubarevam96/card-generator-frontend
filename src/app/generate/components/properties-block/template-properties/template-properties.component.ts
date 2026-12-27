@@ -34,7 +34,8 @@ export class TemplatePropertiesComponent implements AfterViewInit, OnDestroy {
       if (template) {
         this.selectedTemplate = template;
         this.templateName = template.name;
-        setTimeout(() => this.setEditorContent(template.templateHtml), 0);
+        // Read the template when the timer runs: another tab may have changed it again by then.
+        setTimeout(() => this.setEditorContent(this.selectedTemplate?.templateHtml ?? ''), 0);
       }
     }));
 
@@ -122,7 +123,8 @@ export class TemplatePropertiesComponent implements AfterViewInit, OnDestroy {
   }
 
   private setEditorContent(content: string) {
-    if (this.editor) {
+    // Setting the same text again would move the cursor.
+    if (this.editor && this.editor.getValue() !== content) {
       this.editor.setValue(content);
     }
   }

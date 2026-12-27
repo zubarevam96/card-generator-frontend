@@ -4,6 +4,7 @@ import { Card } from '../models/card.model';
 import { Template } from '../models/template.model';
 import { Canvas } from '../models/canvas.model';
 import { CardStorageService } from './card-storage.service';
+import { stableStringify } from '../shared/id-utils';
 
 type TemplateUpdateJob = {
   token: number;
@@ -75,6 +76,41 @@ export class CanvasService {
       const filtered = cards.filter(c => c.canvasId === currentCanvas.id);
       this.cardsSubject.next(filtered);
     });
+
+    this.cardStorageService.reloaded$.subscribe(() => this.syncWithReloadedData());
+  }
+
+  /** Another tab saved changes: replace what is open here if it was edited or deleted there. */
+  private syncWithReloadedData() {
+    const canvases = this.cardStorageService.getCanvases();
+    this.canvasesSubject.next(canvases);
+    const canvas = this.selectedCanvasSubject.value;
+    const freshCanvas = canvases.find(c => c.id === canvas.id) ?? canvases[0];
+    if (this.isEdited(canvas, freshCanvas)) {
+      this.selectedCanvasSubject.next(freshCanvas);
+    }
+
+    const cards = this.selectedCardsSubject.value;
+    const freshCards = cards.flatMap(card => this.cardStorageService.getCardById(card.id) ?? []);
+    if (freshCards.length !== cards.length || freshCards.some((card, i) => this.isEdited(cards[i], card))) {
+      this.selectedCardsSubject.next(freshCards);
+      this.selectedCardSubject.next(freshCards.length === 1 ? freshCards[0] : null);
+    }
+
+    const template = this.selectedTemplateSubject.value;
+    if (template) {
+      const freshTemplate = this.cardStorageService.getTemplateById(template.id) ?? null;
+      if (!freshTemplate || this.isEdited(template, freshTemplate)) {
+        this.selectedTemplateSubject.next(freshTemplate);
+      }
+    }
+  }
+
+  /** Compare what the user can edit. Hashes are recalculated in the background and don't count. */
+  private isEdited(before: object, after: object): boolean {
+    const content = (item: object) =>
+      stableStringify({ ...item, hashValue: null, hashUpToDate: null, templateHash: null });
+    return content(before) !== content(after);
   }
 
   private loadCardsForCanvas(canvas: Canvas) {
@@ -227,7 +263,7 @@ export class CanvasService {
 
   updateTemplateHtml(html: string) {
     const template = this.selectedTemplateSubject.value;
-    if (template) {
+    if (template && template.templateHtml !== html) {
       const oldHtml = template.templateHtml;
       const oldKeys = this.getPlaceholderKeys(oldHtml);
       template.templateHtml = html;
