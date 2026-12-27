@@ -19,15 +19,16 @@ export class PdfExportService {
    * @param cards - Array of cards to export
    * @param canvas - Canvas object containing dimensions
    * @param filename - Name of the PDF file (without .pdf extension)
+   * @returns URLs of images that could not be loaded and are missing from the PDF
    */
   async exportCardsToPdf(
     cards: Card[],
     canvas: Canvas,
     filename: string = 'cards'
-  ): Promise<void> {
+  ): Promise<string[]> {
     if (cards.length === 0) {
       this.loggingService.log('exporting', 'error', 'No cards to export');
-      return;
+      return [];
     }
 
     if (canvas.layoutError) {
@@ -67,7 +68,7 @@ export class PdfExportService {
 
     // Generate PDF with multiple pages
     try {
-      await this.createMultiPagePdf(pages, canvas, cardsPerRow, filename);
+      return await this.createMultiPagePdf(pages, canvas, cardsPerRow, filename);
     } catch (error) {
       this.loggingService.log('exporting', 'error', 'PDF export failed', {
         error: this.serializeError(error)
@@ -84,7 +85,7 @@ export class PdfExportService {
     canvas: Canvas,
     cardsPerRow: number,
     filename: string
-  ): Promise<void> {
+  ): Promise<string[]> {
     const mmToPt = (mm: number) => (mm * 72) / 25.4;
     const canvasWidthMm = canvas.canvasWidth * 0.264583;
     const canvasHeightMm = canvas.canvasHeight * 0.264583;
@@ -92,6 +93,7 @@ export class PdfExportService {
     const pageHeightPt = mmToPt(canvasHeightMm);
 
     const pdf = await PDFDocument.create();
+    const missingImages = new Set<string>();
 
     this.loggingService.log('exporting', 'debug', 'Rendering PDF pages', { pages: pages.length });
 
@@ -111,6 +113,7 @@ export class PdfExportService {
           8000,
           `prepare images for page ${pageIndex + 1}/${pages.length}`
         );
+        failedImages.forEach(url => missingImages.add(url));
         if (failedImages.length > 0) {
           this.loggingService.log('exporting', 'error', 'Replacing failed images during export', {
             pageIndex,
@@ -168,6 +171,7 @@ export class PdfExportService {
       pages: pages.length,
       filename
     });
+    return [...missingImages];
   }
 
   /**
@@ -419,7 +423,7 @@ export class PdfExportService {
     );
 
     const failedBackgrounds = await this.prepareBackgroundImages(container);
-    failed.push(...failedBackgrounds.map(url => `background:${url}`));
+    failed.push(...failedBackgrounds);
 
     return failed;
   }

@@ -4,12 +4,15 @@ import { Card } from '../models/card.model';
 import { Template } from '../models/template.model';
 import { Canvas } from '../models/canvas.model';
 import { generateGuid } from '../shared/id-utils';
+import { isRecord } from '../shared/import-validation';
 import { LocalStorageWriterService } from './local-storage-writer.service';
 
 @Injectable({
   providedIn: 'root'
 })
 export class CardStorageService {
+  /** Keys whose saved data was damaged at startup. The original is kept under `<key>-damaged`. */
+  readonly damagedKeys: string[] = [];
   private migrationDone = false;
   private guidNormalizationDone = false;
 
@@ -27,6 +30,11 @@ export class CardStorageService {
   cards$ = this.cardsSubject.asObservable();
 
   private hasUncommittedCards = false;
+  /**
+   * True while the latest change came from another tab. That tab then also saves the hashes: if both
+   * did, this one could overwrite what is being typed there.
+   */
+  private followsOtherTab = false;
   private reloadedSubject = new Subject<void>();
   /** Emits after data saved by another tab has been loaded. */
   reloaded$ = this.reloadedSubject.asObservable();
@@ -41,6 +49,8 @@ export class CardStorageService {
   private reloadFromOtherTab(key: string) {
     // A template update is still being applied to the cards; committing it saves them shortly.
     if (key === 'savedCards' && this.hasUncommittedCards) return;
+
+    this.followsOtherTab = true;
 
     try {
       if (key === 'savedCanvases') this.canvasesSubject.next(this.loadCanvasesFromStorage());
@@ -299,9 +309,6 @@ export class CardStorageService {
   }
 
   private processHashDaemonTick() {
-    // Leave it to the tab in use: saving here could overwrite what is being typed there.
-    if (!document.hasFocus()) return;
-
     let remaining = this.hashDaemonBatchSize;
     if (remaining <= 0) return;
 
@@ -351,24 +358,27 @@ export class CardStorageService {
       }
     }
 
-    if (canvasesChanged) {
+    const save = !this.followsOtherTab;
+
+    if (canvasesChanged && save) {
       this.saveCanvases(canvases);
     }
 
     if (templatesChanged) {
       this.templatesSubject.next([...templates]);
-      this.saveTemplatesToStorage();
+      if (save) this.saveTemplatesToStorage();
     }
 
     if (cardsChanged) {
       this.cardsSubject.next([...cards]);
-      this.saveCardsToStorage();
+      if (save) this.saveCardsToStorage();
     }
   }
 
   private migrateOldData() {
     if (this.migrationDone) return;
     this.migrationDone = true;
+    this.repairStoredData();
 
     const oldSavedCards = localStorage.getItem('savedCards');
     const hasNewFormat = localStorage.getItem('savedTemplates') !== null;
@@ -422,6 +432,40 @@ export class CardStorageService {
       // Save cards to new key if any exist
       if (cards.length > 0) {
         localStorage.setItem('savedCards', JSON.stringify(cards));
+      }
+    }
+  }
+
+  /** Drop entries that would stop the app from starting, and keep a copy of the original data. */
+  private repairStoredData() {
+    const hasHtml = (item: any) => typeof item['templateHtml'] === 'string';
+    const checks: Record<string, (item: any) => boolean> = {
+      savedCanvases: () => true,
+      savedTemplates: hasHtml,
+      savedCards: hasHtml
+    };
+
+    for (const [key, isUsable] of Object.entries(checks)) {
+      const stored = localStorage.getItem(key);
+      if (stored === null) continue;
+
+      let items: unknown;
+      try {
+        items = JSON.parse(stored);
+      } catch {
+        items = null;
+      }
+      const usable = Array.isArray(items) ? items.filter(item => isRecord(item) && isUsable(item)) : [];
+      if (Array.isArray(items) && usable.length === items.length) continue;
+
+      console.error(`${key} is damaged, keeping ${usable.length} usable entries`);
+      this.damagedKeys.push(key);
+      // Shrink the original first, so that there is room for the copy.
+      localStorage.setItem(key, JSON.stringify(usable));
+      try {
+        localStorage.setItem(`${key}-damaged`, stored);
+      } catch (error) {
+        console.error(`No room to keep a copy of the damaged ${key}`, error);
       }
     }
   }
@@ -606,6 +650,7 @@ export class CardStorageService {
   }
 
   saveCanvases(canvases: Canvas[]) {
+    this.followsOtherTab = false;
     this.canvasesSubject.next(canvases);
     this.storageWriter.write('savedCanvases', JSON.stringify(canvases));
   }
@@ -645,10 +690,12 @@ export class CardStorageService {
 
   private saveCardsToStorage() {
     this.hasUncommittedCards = false;
+    this.followsOtherTab = false;
     this.storageWriter.write('savedCards', JSON.stringify(this.cardsSubject.value));
   }
 
   private saveTemplatesToStorage() {
+    this.followsOtherTab = false;
     this.storageWriter.write('savedTemplates', JSON.stringify(this.templatesSubject.value));
   }
 }

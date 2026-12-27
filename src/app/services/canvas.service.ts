@@ -5,6 +5,7 @@ import { Template } from '../models/template.model';
 import { Canvas } from '../models/canvas.model';
 import { CardStorageService } from './card-storage.service';
 import { stableStringify } from '../shared/id-utils';
+import { readCanvasImport } from '../shared/import-validation';
 
 type TemplateUpdateJob = {
   token: number;
@@ -201,7 +202,7 @@ export class CanvasService {
   updateSelectedVariableFontSize(key: string, size: number | null) {
     const selected = this.selectedCardSubject.value;
     if (selected) {
-      if (size === null || Number.isNaN(size)) {
+      if (size === null || !(size > 0)) {
         delete selected.variableFontSizes[key];
       } else {
         selected.variableFontSizes[key] = size;
@@ -459,10 +460,9 @@ export class CanvasService {
     return newCanvas;
   }
 
-  importCanvas(payload: any): Canvas | null {
-    if (!payload) return null;
-
-    const canvasData = payload.canvas ?? payload;
+  /** Throws an Error with a message for the user, and saves nothing, if the payload is not valid. */
+  importCanvas(payload: unknown): Canvas {
+    const { canvas: canvasData, templates, cards } = readCanvasImport(payload);
     const importedCanvas = new Canvas(
       canvasData.name ?? 'Imported Canvas',
       canvasData.cardWidth ?? undefined,
@@ -481,7 +481,6 @@ export class CanvasService {
     this.canvasesSubject.next(canvases);
     this.cardStorageService.saveCanvases(canvases);
 
-    const templates = Array.isArray(payload.templates) ? payload.templates : [];
     const templateIdMap = new Map<string, Template>();
     const templateOriginalIdMap = new Map<string, Template>();
 
@@ -505,7 +504,6 @@ export class CanvasService {
       }
     });
 
-    const cards = Array.isArray(payload.cards) ? payload.cards : [];
     cards.forEach((c: any, index: number) => {
       const cardName = c?.name && c.name.trim().length > 0 ? c.name : `Imported Card ${index + 1}`;
       const cardHtmlFromPayload = c?.templateHtml;

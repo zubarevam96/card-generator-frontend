@@ -106,7 +106,7 @@ npm start  # Or use task "npm: start" from VS Code tasks
 ### Code Style
 - Prettier configured with 100 char line width, single quotes
 - Angular parser for HTML templates
-- No tests configured (test runner removed)
+- Unit tests: `npm test` (Vitest, `*.spec.ts` next to the code). Browser tests: `npm run e2e` (Playwright, `e2e/`). Cover invalid input as well as the normal case
 
 ### Data Persistence
 Everything localStorage-based with keys:

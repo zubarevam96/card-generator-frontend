@@ -11,6 +11,7 @@ import { CardStorageService } from '../../../services/card-storage.service';
 import { JsonModalComponent } from '../../../shared/json-modal/json-modal.component';
 import { AliasService } from '../../../services/alias.service';
 import { LoggingService } from '../../../services/logging.service';
+import { parseJson } from '../../../shared/import-validation';
 import { sanitizeCardHtml } from '../../../shared/sanitize-card-html';
 
 @Component({
@@ -263,7 +264,14 @@ export class CanvasBlockComponent {
       canvasId: this.canvas.id
     });
     try {
-      await this.pdfExportService.exportCardsToPdf(this.cards, this.canvas, 'cards');
+      const missingImages = await this.pdfExportService.exportCardsToPdf(this.cards, this.canvas, 'cards');
+      if (missingImages.length > 0) {
+        const list = missingImages.slice(0, 5).map(url => `- ${url.slice(0, 100)}`).join('\n');
+        alert(
+          `The PDF was saved without ${missingImages.length} image(s) that could not be loaded:\n${list}\n\n` +
+            'Images on other websites must allow use on this site. Images from the image library always work.'
+        );
+      }
     } catch (error) {
       this.loggingService.log('canvas-block', 'error', 'PDF export failed', error);
       alert('Failed to export PDF. Please try again.');
@@ -294,17 +302,7 @@ export class CanvasBlockComponent {
 
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(reader.result as string);
-        const imported = this.canvasService.importCanvas(parsed);
-        if (!imported) {
-          alert('Invalid canvas JSON');
-          this.loggingService.log('canvas-block', 'error', 'Invalid canvas JSON import');
-        }
-      } catch (err) {
-        alert('Invalid canvas JSON');
-        this.loggingService.log('canvas-block', 'error', 'Canvas JSON import failed', err);
-      }
+      this.importCanvasJson(reader.result as string);
       input.value = '';
     };
     reader.readAsText(file);
@@ -313,16 +311,15 @@ export class CanvasBlockComponent {
   importCanvasFromText() {
     const raw = prompt('Paste canvas JSON');
     if (!raw) return;
+    this.importCanvasJson(raw);
+  }
+
+  private importCanvasJson(json: string) {
     try {
-      const parsed = JSON.parse(raw);
-      const imported = this.canvasService.importCanvas(parsed);
-      if (!imported) {
-        alert('Invalid canvas JSON');
-        this.loggingService.log('canvas-block', 'error', 'Invalid canvas JSON import');
-      }
-    } catch (err) {
-      alert('Invalid canvas JSON');
-      this.loggingService.log('canvas-block', 'error', 'Canvas JSON import failed', err);
+      this.canvasService.importCanvas(parseJson(json));
+    } catch (error) {
+      alert(`Could not import the canvas. ${(error as Error).message}`);
+      this.loggingService.log('canvas-block', 'error', 'Canvas JSON import failed', (error as Error).message);
     }
   }
 

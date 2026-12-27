@@ -22,7 +22,7 @@ export class ImageLibraryService {
     return this.imagesSubject.value;
   }
 
-  /** Save each file as an image. Returns the names of the files that could not be saved. */
+  /** Save each file as an image. Returns the names of files that are not images or could not be saved. */
   async addFiles(files: FileList | File[]): Promise<string[]> {
     const fileArray = Array.from(files);
     await this.ready;
@@ -47,10 +47,12 @@ export class ImageLibraryService {
   }
 
   private async addFile(file: File): Promise<void> {
+    const dataUrl = await this.readAsDataUrl(file);
+    await this.checkIsImage(dataUrl);
     const image: ImageAsset = {
       id: generateGuid(),
       name: file.name,
-      dataUrl: await this.readAsDataUrl(file),
+      dataUrl,
       createdAt: new Date().toISOString()
     };
     const updated = [...this.imagesSubject.value, image];
@@ -64,6 +66,16 @@ export class ImageLibraryService {
       reader.onload = () => resolve(reader.result as string);
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(file);
+    });
+  }
+
+  /** Let the browser decode it: the file name and type can be wrong. */
+  private checkIsImage(dataUrl: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('The browser cannot show this file as an image'));
+      image.src = dataUrl;
     });
   }
 

@@ -31,6 +31,12 @@
     Export your canvases as JSON, then remove large images from cards or aliases to free up space.
 </div>
 
+<div class="storage-warning" role="alert" *ngIf="showDamagedDataWarning">
+    <strong>Some saved cards, templates or canvases were damaged and could not be loaded.</strong>
+    Everything else was kept. If you have a JSON export, you can import it to get the missing ones back.
+    <button type="button" (click)="showDamagedDataWarning = false">Close</button>
+</div>
+
 <div class="generate-layout" [hidden]="activeTab !== 'canvas'" [style.gridTemplateColumns]="gridTemplateColumns">
     <aside class="side left" [class.collapsed]="!showProperties">
         <div [hidden]="!showProperties">

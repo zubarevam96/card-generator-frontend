@@ -6,6 +6,7 @@ import { TemplatesBlockComponent } from './components/templates-block/templates-
 import { ImagesLibraryComponent } from '../images-library/images-library.component';
 import { AliasLibraryComponent } from '../alias-library/alias-library.component';
 import { LocalStorageWriterService } from '../services/local-storage-writer.service';
+import { CardStorageService } from '../services/card-storage.service';
 import { LoggingModalComponent } from '../shared/logging-modal/logging-modal.component';
 
 @Component({
@@ -25,6 +26,7 @@ import { LoggingModalComponent } from '../shared/logging-modal/logging-modal.com
 })
 export class GenerateComponent {
   readonly hasUnsavedChanges$;
+  showDamagedDataWarning: boolean;
   activeTab: 'canvas' | 'images' | 'aliases' = 'canvas';
   showLoggingModal = false;
   
@@ -43,7 +45,8 @@ export class GenerateComponent {
   private dragStartX = 0;
   private dragStartWidth = 0;
 
-  constructor(storageWriter: LocalStorageWriterService) {
+  constructor(storageWriter: LocalStorageWriterService, cardStorage: CardStorageService) {
+    this.showDamagedDataWarning = cardStorage.damagedKeys.length > 0;
     this.hasUnsavedChanges$ = storageWriter.hasUnsavedChanges$;
   }
 

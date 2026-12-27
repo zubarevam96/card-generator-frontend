@@ -5,7 +5,9 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
-    "watch": "ng build --watch --configuration development"
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test",
+    "e2e": "playwright test"
   },
   "prettier": {
     "printWidth": 100,
@@ -39,7 +41,12 @@
     "@angular/build": "^20.3.7",
     "@angular/cli": "^20.3.7",
     "@angular/compiler-cli": "^20.3.0",
+    "@playwright/test": "^1.66.1",
     "@types/file-saver": "^2.0.7",
-    "typescript": "~5.9.2"
+    "@vitest/coverage-v8": "^3.2.7",
+    "codemirror": "^5.65.2",
+    "jsdom": "^31.3.0",
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.7"
   }
 }

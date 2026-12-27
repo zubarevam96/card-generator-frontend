@@ -6,6 +6,7 @@ import { Card } from '../../../models/card.model';
 import { Template } from '../../../models/template.model';
 import { JsonModalComponent } from '../../../shared/json-modal/json-modal.component';
 import { LoggingService } from '../../../services/logging.service';
+import { parseJson, readTemplateImport } from '../../../shared/import-validation';
 
 @Component({
   selector: 'app-templates-block',
@@ -232,12 +233,7 @@ export class TemplatesBlockComponent {
 
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(reader.result as string);
-        this.importTemplatePayload(parsed);
-      } catch (err) {
-        alert('Invalid template JSON');
-      }
+      this.importTemplateJson(reader.result as string);
       input.value = '';
     };
     reader.readAsText(file);
@@ -246,11 +242,14 @@ export class TemplatesBlockComponent {
   importTemplateFromText() {
     const raw = prompt('Paste template JSON');
     if (!raw) return;
+    this.importTemplateJson(raw);
+  }
+
+  private importTemplateJson(json: string) {
     try {
-      const parsed = JSON.parse(raw);
-      this.importTemplatePayload(parsed);
-    } catch (err) {
-      alert('Invalid template JSON');
+      this.importTemplatePayload(readTemplateImport(parseJson(json)));
+    } catch (error) {
+      alert(`Could not import the template. ${(error as Error).message}`);
     }
   }
 
@@ -260,14 +259,12 @@ export class TemplatesBlockComponent {
   }
 
   private importTemplatePayload(payload: any) {
-    if (!payload) return;
-
-    if (payload.type === 'card' && payload.card) {
+    if (payload.type === 'card') {
       this.importCardPayload(payload);
       return;
     }
 
-    const templateData = payload.template ?? payload;
+    const templateData = payload.template;
     const targetCanvasId = this.selectedCanvasId;
     const templateName = templateData.name && templateData.name.trim().length > 0 ? templateData.name : 'Imported Template';
     const templateHtml = templateData.templateHtml ?? '';
@@ -314,7 +311,6 @@ export class TemplatesBlockComponent {
 
   private importCardPayload(payload: any) {
     const card = payload.card;
-    if (!card) return;
 
     const templateData = payload.template ?? {};
     const targetCanvasId = this.selectedCanvasId;
@@ -460,17 +456,13 @@ export class TemplatesBlockComponent {
     }
 
     try {
+      // The clipboard often holds something unrelated, so anything that is not a card is ignored.
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        parsed.forEach(item => this.importTemplatePayload(item));
-        return true;
-      }
-      if (parsed?.type === 'cards' && Array.isArray(parsed.cards)) {
-        parsed.cards.forEach((item: any) => this.importTemplatePayload(item));
-        return true;
-      }
-      this.importTemplatePayload(parsed);
-      return true;
+      const cards = parsed?.type === 'cards' ? parsed.cards : parsed;
+      const items: unknown[] = Array.isArray(cards) ? cards : [cards];
+      const payloads = items.map(item => readTemplateImport(item));
+      payloads.forEach(payload => this.importTemplatePayload(payload));
+      return payloads.length > 0;
     } catch {
       return false;
     }

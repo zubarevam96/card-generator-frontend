@@ -27,7 +27,7 @@ export class ImagesLibraryComponent {
     try {
       const failed = await this.imageLibrary.addFiles(input.files);
       if (failed.length > 0) {
-        alert(`These images could not be saved: ${failed.join(', ')}`);
+        alert(`These files could not be added as images: ${failed.join(', ')}`);
       }
     } finally {
       input.value = '';
