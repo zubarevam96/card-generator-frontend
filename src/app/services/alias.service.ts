@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { Alias, TextAlias, ImageAlias } from '../models/alias.model';
+import { LocalStorageWriterService } from './local-storage-writer.service';
 
 @Injectable({
   providedIn: 'root'
@@ -14,8 +15,9 @@ export class AliasService {
   private aliasSubject = new BehaviorSubject<Alias[]>([]);
   aliases$ = this.aliasSubject.asObservable();
 
-  constructor() {
+  constructor(private storageWriter: LocalStorageWriterService) {
     this.loadAliases();
+    this.storageWriter.externalChanges(this.storageKey).subscribe(() => this.loadAliases());
   }
 
   private loadAliases(): void {
@@ -83,7 +85,7 @@ export class AliasService {
 
   private saveAliases(): void {
     const aliases = this.aliasSubject.value;
-    localStorage.setItem(this.storageKey, JSON.stringify(aliases));
+    this.storageWriter.write(this.storageKey, JSON.stringify(aliases));
   }
 
   addTextAlias(name: string, content: string): boolean {

@@ -6,6 +6,9 @@
 
     <ng-container *ngIf="selectedTemplate">
         <label>Template HTML:</label>
+        <div *ngIf="editorFailed" role="alert">
+            The editor could not be loaded. Check your internet connection, then open the template again.
+        </div>
         <div id="code-editor" class="code-editor"></div>
         <div class="button-group">
             <button (click)="saveAsNewTemplate()">Save as New Template</button>

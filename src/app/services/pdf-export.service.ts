@@ -6,6 +6,7 @@ import { Card } from '../models/card.model';
 import { Canvas } from '../models/canvas.model';
 import { AliasService } from './alias.service';
 import { LoggingService } from './logging.service';
+import { sanitizeCardHtml } from '../shared/sanitize-card-html';
 
 @Injectable({
   providedIn: 'root'
@@ -18,16 +19,20 @@ export class PdfExportService {
    * @param cards - Array of cards to export
    * @param canvas - Canvas object containing dimensions
    * @param filename - Name of the PDF file (without .pdf extension)
+   * @returns URLs of images that could not be loaded and are missing from the PDF
    */
   async exportCardsToPdf(
     cards: Card[],
     canvas: Canvas,
-    filename: string = 'cards',
-    options?: { fallbackWindow?: Window | null }
-  ): Promise<void> {
+    filename: string = 'cards'
+  ): Promise<string[]> {
     if (cards.length === 0) {
       this.loggingService.log('exporting', 'error', 'No cards to export');
-      return;
+      return [];
+    }
+
+    if (canvas.layoutError) {
+      throw new Error(canvas.layoutError);
     }
 
     this.loggingService.log('exporting', 'info', 'Starting PDF export', {
@@ -63,7 +68,7 @@ export class PdfExportService {
 
     // Generate PDF with multiple pages
     try {
-      await this.createMultiPagePdf(pages, canvas, cardsPerRow, filename, options?.fallbackWindow);
+      return await this.createMultiPagePdf(pages, canvas, cardsPerRow, filename);
     } catch (error) {
       this.loggingService.log('exporting', 'error', 'PDF export failed', {
         error: this.serializeError(error)
@@ -79,9 +84,8 @@ export class PdfExportService {
     pages: Card[][],
     canvas: Canvas,
     cardsPerRow: number,
-    filename: string,
-    fallbackWindow?: Window | null
-  ): Promise<void> {
+    filename: string
+  ): Promise<string[]> {
     const mmToPt = (mm: number) => (mm * 72) / 25.4;
     const canvasWidthMm = canvas.canvasWidth * 0.264583;
     const canvasHeightMm = canvas.canvasHeight * 0.264583;
@@ -89,6 +93,7 @@ export class PdfExportService {
     const pageHeightPt = mmToPt(canvasHeightMm);
 
     const pdf = await PDFDocument.create();
+    const missingImages = new Set<string>();
 
     this.loggingService.log('exporting', 'debug', 'Rendering PDF pages', { pages: pages.length });
 
@@ -108,6 +113,7 @@ export class PdfExportService {
           8000,
           `prepare images for page ${pageIndex + 1}/${pages.length}`
         );
+        failedImages.forEach(url => missingImages.add(url));
         if (failedImages.length > 0) {
           this.loggingService.log('exporting', 'error', 'Replacing failed images during export', {
             pageIndex,
@@ -159,12 +165,13 @@ export class PdfExportService {
     const pdfBuffer = new ArrayBuffer(pdfBytes.byteLength);
     new Uint8Array(pdfBuffer).set(pdfBytes);
     const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
-    this.triggerDownload(blob, `${filename}.pdf`, fallbackWindow);
+    this.triggerDownload(blob, `${filename}.pdf`);
 
     this.loggingService.log('exporting', 'info', 'PDF export completed', {
       pages: pages.length,
       filename
     });
+    return [...missingImages];
   }
 
   /**
@@ -207,7 +214,7 @@ export class PdfExportService {
       cardDiv.style.backgroundColor = '#fff';
       cardDiv.style.position = 'relative';
       cardDiv.style.zIndex = '10';
-      cardDiv.innerHTML = this.aliasService.applyAliasesToHtml(card.renderedHtml);
+      cardDiv.innerHTML = sanitizeCardHtml(this.aliasService.applyAliasesToHtml(card.renderedHtml));
       container.appendChild(cardDiv);
 
     });
@@ -416,7 +423,7 @@ export class PdfExportService {
     );
 
     const failedBackgrounds = await this.prepareBackgroundImages(container);
-    failed.push(...failedBackgrounds.map(url => `background:${url}`));
+    failed.push(...failedBackgrounds);
 
     return failed;
   }
@@ -496,12 +503,9 @@ export class PdfExportService {
     return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
   }
 
-  private triggerDownload(blob: Blob, filename: string, fallbackWindow?: Window | null): void {
+  private triggerDownload(blob: Blob, filename: string): void {
     try {
       saveAs(blob, filename);
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.close();
-      }
       this.loggingService.log('exporting', 'debug', 'Triggered download with FileSaver', {
         filename,
         bytes: blob.size
@@ -519,9 +523,6 @@ export class PdfExportService {
 
     if (navigatorWithLegacyDownload.msSaveOrOpenBlob) {
       navigatorWithLegacyDownload.msSaveOrOpenBlob(blob, filename);
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.close();
-      }
       return;
     }
 
@@ -538,9 +539,6 @@ export class PdfExportService {
       link.click();
       document.body.removeChild(link);
       clicked = true;
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.close();
-      }
     } catch (error) {
       this.loggingService.log('exporting', 'error', 'Anchor download failed, trying new-tab fallback', {
         error: this.serializeError(error)
@@ -548,17 +546,8 @@ export class PdfExportService {
     }
 
     if (!clicked) {
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.location.href = url;
-        this.loggingService.log('exporting', 'info', 'Opened PDF in fallback tab', {
-          filename
-        });
-        // Keep URL alive long enough for fallback tab to load.
-        setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
-        return;
-      }
-
-      const opened = window.open(url, '_blank', 'noopener,noreferrer');
+      // No 'noopener' here: with it, window.open returns null even when the tab opens.
+      const opened = window.open(url, '_blank');
       if (!opened) {
         this.loggingService.log('exporting', 'error', 'Browser blocked PDF download fallback', {
           filename

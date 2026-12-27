@@ -3,6 +3,7 @@ import { Component } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { AliasService } from '../services/alias.service';
+import { sanitizeCardHtml } from '../shared/sanitize-card-html';
 import { map } from 'rxjs';
 
 @Component({
@@ -17,6 +18,7 @@ export class AliasLibraryComponent {
   editingTextAliasId: number | null = null;
   activeTab: 'text' | 'image' = 'text';
   isEditModalOpen = false;
+  private previewCache = new Map<string, SafeHtml>();
 
   textForm = {
     name: '',
@@ -139,7 +141,12 @@ export class AliasLibraryComponent {
   }
 
   getAliasPreview(content: string): SafeHtml {
-    const resolved = this.aliasService.applyDefaultValuesToContent(content);
-    return this.sanitizer.bypassSecurityTrustHtml(resolved);
+    let preview = this.previewCache.get(content);
+    if (!preview) {
+      const resolved = this.aliasService.applyDefaultValuesToContent(content);
+      preview = this.sanitizer.bypassSecurityTrustHtml(sanitizeCardHtml(resolved));
+      this.previewCache.set(content, preview);
+    }
+    return preview;
   }
 }

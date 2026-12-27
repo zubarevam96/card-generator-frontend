@@ -168,7 +168,7 @@
     /* scrollable viewport that holds all pages */
     display: flex;
     flex-direction: column;
-    align-items: center; /* center pages horizontally */
+    align-items: safe center; /* center pages, but keep the left edge reachable when they overflow */
     padding: 16px;
     overflow: auto; /* enable scrollbars when pages exceed available space */
     flex: 1; /* take remaining space after header */
