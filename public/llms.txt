@@ -6,7 +6,7 @@ This guide is for AI agents and scripts that use the app on behalf of the person
 
 ## How it fits together
 
-- A **canvas** is a printed page: page size, card size and spacing, all in pixels. The default page is 595 x 842 and the default card is 250 x 350. One pixel prints as about 0.2646 mm, so a full A4 page is 794 x 1123.
+- A **canvas** is a printed page: page size, card size and spacing, all in pixels. The default page is A4, 794 x 1123, and the default card is 250 x 350. One pixel prints as about 0.2646 mm.
 - A **template** is card HTML with placeholders. It belongs to one canvas.
 - A **card** is a template plus values for its placeholders.
 
@@ -21,10 +21,10 @@ Open the app, then call `window.cardGenerator`. Every function takes one object,
 | `export_canvas` | none | Returns the selected canvas as JSON |
 | `select_canvas` | `canvasId` | Switches canvas |
 | `create_template` | `name`, `templateHtml` | Adds a template to the selected canvas |
-| `update_template` | `templateId`, `templateHtml` | Changes a template and all cards made from it |
+| `update_template` | `templateId`, `templateHtml` | Changes a template and all cards made from it; values of removed placeholders stay stored on the cards |
 | `create_cards` | `templateId`, `cards` | Adds cards; missing variables use the template defaults |
 | `update_card` | `cardId`, `name`, `variables`, `variableFontSizes` | Changes one card; anything left out is kept |
-| `export_pdf` | `filename` (optional) | Downloads the selected canvas as a PDF |
+| `export_pdf` | `filename` (optional) | Downloads the selected canvas as a PDF; `missingImages` in the result lists images that could not be loaded |
 
 In browsers with WebMCP, the same tools are registered on `document.modelContext`.
 
@@ -57,7 +57,7 @@ await cardGenerator.export_pdf({ filename: 'spells' });
 - Set `font-family`, `color`, `text-align` and heading margins on your own elements. Without them the PDF picks up the page's styles and looks different from the preview.
 - Make the outer element `height:100%; box-sizing:border-box` so that it fills the card.
 - Use `data:` URLs for images where you can. Images on other sites are dropped from the PDF if that site blocks cross-origin loading.
-- Scripts, event handler attributes and iframes are rejected.
+- Scripts, event handler attributes, `<noscript>` and iframes are rejected.
 
 ## JSON format
 
@@ -67,13 +67,13 @@ await cardGenerator.export_pdf({ filename: 'spells' });
 {
   "type": "canvas",
   "version": 1,
-  "canvas": { "name": "Spells", "cardWidth": 250, "cardHeight": 350, "canvasWidth": 595, "canvasHeight": 842, "distanceBetweenCards": 5, "distanceFromBorders": 10 },
+  "canvas": { "name": "Spells", "cardWidth": 250, "cardHeight": 350, "canvasWidth": 794, "canvasHeight": 1123, "distanceBetweenCards": 5, "distanceFromBorders": 10 },
   "templates": [{ "id": "spell", "name": "Spell", "templateHtml": "<h2>{{title=\"Spell name\"}}</h2>" }],
   "cards": [{ "name": "Spark", "templateId": "spell", "variables": { "title": "Spark" }, "variableFontSizes": { "title": 20 } }]
 }
 ```
 
-`templateId` on a card must match the `id` of a template in the same file. The app assigns new ids on import.
+`templateId` on a card must match the `id` of a template in the same file. A card whose template was deleted has its own `templateHtml` instead. The app assigns new ids on import.
 
 ## Good to know
 

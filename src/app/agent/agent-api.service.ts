@@ -65,7 +65,7 @@ export class AgentApiService {
       name: 'import_canvas',
       description:
         'Create a new canvas from JSON and select it. Existing canvases are not changed. ' +
-        'Each card must reference a template in the same payload by templateId.',
+        'Each card must reference a template in the same payload by templateId, or carry its own templateHtml.',
       inputSchema: schema(
         {
           canvas: {
@@ -77,7 +77,7 @@ export class AgentApiService {
           cards: {
             type: 'array',
             items: { type: 'object' },
-            description: 'name, templateId, variables, variableFontSizes',
+            description: 'name, templateId, variables, variableFontSizes, templateHtml (only without a template)',
           },
         },
         ['canvas'],
@@ -104,8 +104,8 @@ export class AgentApiService {
     {
       name: 'update_template',
       description:
-        'Replace the HTML of a template and update every card made from it. Cards lose the values ' +
-        'of placeholders that you remove.',
+        'Replace the HTML of a template and update every card made from it. Values of placeholders ' +
+        'that you remove stay stored on the cards and return if you add the placeholder again.',
       inputSchema: schema({ templateId: text('Template id'), templateHtml: text('New card HTML') }, [
         'templateId',
         'templateHtml',
@@ -221,18 +221,19 @@ export class AgentApiService {
       const template = templates.find(
         (t) => card['templateId'] && [t['id'], t['originalId']].includes(card['templateId']),
       );
-      if (!template) {
+      // Cards whose template was deleted are exported with their own HTML instead.
+      if (!template && !card['templateHtml']) {
         throw new Error(`cards[${index}].templateId does not match any template in the payload`);
       }
       this.checkHtml(
-        card['templateHtml'] || template['templateHtml'],
+        card['templateHtml'] ? this.string(card, 'templateHtml') : template!['templateHtml'],
         this.map(card, 'variables', 'string'),
         this.map(card, 'variableFontSizes', 'number'),
       );
     });
 
     const canvas = this.canvasService.importCanvas({ canvas: input['canvas'], templates, cards });
-    return { canvasId: canvas!.id, templates: templates.length, cards: cards.length };
+    return { canvasId: canvas.id, templates: templates.length, cards: cards.length };
   }
 
   private selectCanvas(input: Input) {
@@ -334,8 +335,8 @@ export class AgentApiService {
     await this.canvasService.flushPendingTemplateUpdates();
     const cards = this.cardsOf(canvas);
     if (cards.length === 0) throw new Error('The selected canvas has no cards');
-    await this.pdfExport.exportCardsToPdf(cards, canvas, filename);
-    return { downloaded: `${filename}.pdf`, cards: cards.length };
+    const missingImages = await this.pdfExport.exportCardsToPdf(cards, canvas, filename);
+    return { downloaded: `${filename}.pdf`, cards: cards.length, missingImages };
   }
 
   // --- lookups -----------------------------------------------------------------------------------
@@ -367,7 +368,8 @@ export class AgentApiService {
     return { id, originalId, name, templateHtml };
   }
 
-  private plainCard({ id, originalId, name, templateId, variables, variableFontSizes }: Card) {
+  private plainCard(card: Card) {
+    const { id, originalId, name, templateId, variables, variableFontSizes } = card;
     return {
       id,
       originalId,
@@ -375,6 +377,8 @@ export class AgentApiService {
       templateId,
       variables: { ...variables },
       variableFontSizes: { ...variableFontSizes },
+      // Without its template, the card's own HTML is the only copy of its design.
+      ...(this.storage.getTemplateById(templateId) ? {} : { templateHtml: card.templateHtml }),
     };
   }
 
@@ -408,7 +412,7 @@ export class AgentApiService {
     const positive = ['cardWidth', 'cardHeight', 'canvasWidth', 'canvasHeight'];
     for (const key of [...positive, 'distanceBetweenCards', 'distanceFromBorders']) {
       const value = canvas[key];
-      if (value === undefined) continue;
+      if (value === undefined || value === null) continue; // A cleared size field is saved as null
       if (!Number.isFinite(value) || value < 0 || (value === 0 && positive.includes(key))) {
         throw new Error(`canvas.${key} must be a positive number of pixels`);
       }
@@ -424,8 +428,8 @@ export class AgentApiService {
   }
 
   /**
-   * The template editor only tracks placeholders that have a default value, and it turns unquoted
-   * defaults such as {{cost=3}} into "3}}" on cards, so accept quoted defaults only.
+   * The template editor only tracks placeholders that have a default value. Quotes are required, so
+   * that there is one form to document and any text can be a default.
    */
   private checkPlaceholders(html: string): void {
     const bad = (html.match(/{{[^{}]*}}/g) ?? []).filter(
@@ -451,8 +455,10 @@ export class AgentApiService {
   }
 
   /**
-   * Cards are rendered without Angular's sanitizer, so refuse markup that could run code. Checks the
-   * final HTML, because a variable can also break out of the attribute it is placed in.
+   * Refuse markup that could run code, so that the caller learns about it. Rendering also removes it
+   * (see sanitizeCardHtml). Checks the final HTML, because a variable can also break out of the
+   * attribute it is placed in. <noscript> is refused because DOMParser reads its content as elements,
+   * but the page reads it as text, so a script could hide in it.
    */
   private checkHtml(
     templateHtml: string,
@@ -464,7 +470,7 @@ export class AgentApiService {
     const parsed = new DOMParser().parseFromString(html, 'text/html');
     for (const element of Array.from(parsed.querySelectorAll('*'))) {
       const tag = element.tagName.toLowerCase();
-      if (['script', 'iframe', 'object', 'embed', 'base', 'meta', 'link'].includes(tag)) {
+      if (['script', 'noscript', 'iframe', 'object', 'embed', 'base', 'meta', 'link'].includes(tag)) {
         throw new Error(`<${tag}> is not allowed in cards`);
       }
       for (const { name, value } of Array.from(element.attributes)) {
