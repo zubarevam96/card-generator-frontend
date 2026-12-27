@@ -11,6 +11,8 @@ import { CardStorageService } from '../../../services/card-storage.service';
 import { JsonModalComponent } from '../../../shared/json-modal/json-modal.component';
 import { AliasService } from '../../../services/alias.service';
 import { LoggingService } from '../../../services/logging.service';
+import { parseJson } from '../../../shared/import-validation';
+import { sanitizeCardHtml } from '../../../shared/sanitize-card-html';
 
 @Component({
   selector: 'app-canvas-block',
@@ -36,9 +38,10 @@ export class CanvasBlockComponent {
   jsonModalTitle = '';
   jsonModalContent = '';
 
+  private previewCache?: { html: string; safe: SafeHtml };
   private safeHtmlCache = new Map<string, { rendered: string; safe: SafeHtml }>();
 
-  private placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|\d+)\s*}}/g;
+  private placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|(\d+))\s*}}/g;
 
   constructor(
     private canvasService: CanvasService,
@@ -131,7 +134,7 @@ export class CanvasBlockComponent {
       return cached.safe;
     }
     const resolvedHtml = this.aliasService.applyAliasesToHtml(rendered);
-    const safe = this.sanitizer.bypassSecurityTrustHtml(resolvedHtml);
+    const safe = this.sanitizer.bypassSecurityTrustHtml(sanitizeCardHtml(resolvedHtml));
     this.safeHtmlCache.set(card.id, { rendered, safe });
     return safe;
   }
@@ -145,7 +148,14 @@ export class CanvasBlockComponent {
       html = html.replace(new RegExp(`{{${key}}}`, 'g'), value);
     }
     const resolvedHtml = this.aliasService.applyAliasesToHtml(html);
-    return this.sanitizer.bypassSecurityTrustHtml(resolvedHtml);
+    // Runs on every change detection, so only sanitize again when the HTML changes.
+    if (this.previewCache?.html !== resolvedHtml) {
+      this.previewCache = {
+        html: resolvedHtml,
+        safe: this.sanitizer.bypassSecurityTrustHtml(sanitizeCardHtml(resolvedHtml))
+      };
+    }
+    return this.previewCache.safe;
   }
 
   private parseTemplateHtml(html: string): { cleanedHtml: string; variables: { [key: string]: string } } {
@@ -153,7 +163,7 @@ export class CanvasBlockComponent {
     let match: RegExpExecArray | null;
     while ((match = this.placeholderRegex.exec(html)) !== null) {
       const key = match[1];
-      const defaultVal = match[2] ?? match[0].split('=')[1].trim();
+      const defaultVal = match[2] ?? match[3];
       if (!variables[key]) {
         variables[key] = defaultVal;
       }
@@ -242,13 +252,10 @@ export class CanvasBlockComponent {
       return;
     }
 
-    // Open fallback tab while we're still in the original user click gesture.
-    const fallbackWindow = window.open('', '_blank', 'noopener,noreferrer');
-    if (fallbackWindow && !fallbackWindow.closed) {
-      fallbackWindow.document.title = 'Preparing PDF...';
-      fallbackWindow.document.body.style.fontFamily = 'sans-serif';
-      fallbackWindow.document.body.style.padding = '16px';
-      fallbackWindow.document.body.textContent = 'Preparing PDF...';
+    if (this.canvas.layoutError) {
+      alert(this.canvas.layoutError);
+      this.loggingService.log('canvas-block', 'error', this.canvas.layoutError);
+      return;
     }
 
     await this.canvasService.flushPendingTemplateUpdates();
@@ -257,13 +264,15 @@ export class CanvasBlockComponent {
       canvasId: this.canvas.id
     });
     try {
-      await this.pdfExportService.exportCardsToPdf(this.cards, this.canvas, 'cards', {
-        fallbackWindow
-      });
-    } catch (error) {
-      if (fallbackWindow && !fallbackWindow.closed) {
-        fallbackWindow.close();
+      const missingImages = await this.pdfExportService.exportCardsToPdf(this.cards, this.canvas, 'cards');
+      if (missingImages.length > 0) {
+        const list = missingImages.slice(0, 5).map(url => `- ${url.slice(0, 100)}`).join('\n');
+        alert(
+          `The PDF was saved without ${missingImages.length} image(s) that could not be loaded:\n${list}\n\n` +
+            'Images on other websites must allow use on this site. Images from the image library always work.'
+        );
       }
+    } catch (error) {
       this.loggingService.log('canvas-block', 'error', 'PDF export failed', error);
       alert('Failed to export PDF. Please try again.');
     }
@@ -293,17 +302,7 @@ export class CanvasBlockComponent {
 
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(reader.result as string);
-        const imported = this.canvasService.importCanvas(parsed);
-        if (!imported) {
-          alert('Invalid canvas JSON');
-          this.loggingService.log('canvas-block', 'error', 'Invalid canvas JSON import');
-        }
-      } catch (err) {
-        alert('Invalid canvas JSON');
-        this.loggingService.log('canvas-block', 'error', 'Canvas JSON import failed', err);
-      }
+      this.importCanvasJson(reader.result as string);
       input.value = '';
     };
     reader.readAsText(file);
@@ -312,16 +311,15 @@ export class CanvasBlockComponent {
   importCanvasFromText() {
     const raw = prompt('Paste canvas JSON');
     if (!raw) return;
+    this.importCanvasJson(raw);
+  }
+
+  private importCanvasJson(json: string) {
     try {
-      const parsed = JSON.parse(raw);
-      const imported = this.canvasService.importCanvas(parsed);
-      if (!imported) {
-        alert('Invalid canvas JSON');
-        this.loggingService.log('canvas-block', 'error', 'Invalid canvas JSON import');
-      }
-    } catch (err) {
-      alert('Invalid canvas JSON');
-      this.loggingService.log('canvas-block', 'error', 'Canvas JSON import failed', err);
+      this.canvasService.importCanvas(parseJson(json));
+    } catch (error) {
+      alert(`Could not import the canvas. ${(error as Error).message}`);
+      this.loggingService.log('canvas-block', 'error', 'Canvas JSON import failed', (error as Error).message);
     }
   }
 
@@ -384,7 +382,9 @@ export class CanvasBlockComponent {
       templateOriginalId: template?.originalId,
       templateHash: card.templateHash,
       canvasId: card.canvasId,
-      hash: card.hash
+      hash: card.hash,
+      // Without its template, the card's own HTML is the only copy of its design.
+      ...(template ? {} : { templateHtml: card.templateHtml })
     };
   }
 }

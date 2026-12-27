@@ -36,23 +36,22 @@ ng build
 
 This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
 
-## Running unit tests
+## Tests
 
-To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
+Unit tests run in [Vitest](https://vitest.dev) and live next to the code as `*.spec.ts`:
 
 ```bash
-ng e2e
+npm test
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+Browser tests run in [Playwright](https://playwright.dev) and live in `e2e/`. They start the app themselves. Install the browser once first:
+
+```bash
+npx playwright install chromium
+npm run e2e
+```
+
+Both run on every pull request. Test invalid input as well as the normal case. A test marked `test.fail` describes a known bug: it reports an error once the bug is fixed, so that you remember to remove the mark.
 
 ## Additional Resources
 

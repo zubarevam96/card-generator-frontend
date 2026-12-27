@@ -4,13 +4,14 @@ import { Card } from '../models/card.model';
 import { Template } from '../models/template.model';
 import { Canvas } from '../models/canvas.model';
 import { CardStorageService } from './card-storage.service';
+import { stableStringify } from '../shared/id-utils';
+import { readCanvasImport } from '../shared/import-validation';
 
 type TemplateUpdateJob = {
   token: number;
   templateId: string;
   newTemplateHtml: string;
   newKeys: Set<string>;
-  removed: Set<string>;
   renameMap: { [oldKey: string]: string };
   newDefaults: { [key: string]: string };
   cards: Card[];
@@ -47,7 +48,7 @@ export class CanvasService {
   private selectedTemplateSubject = new BehaviorSubject<Template | null>(null);
   selectedTemplate$ = this.selectedTemplateSubject.asObservable();
 
-  private placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|\d+)\s*}}/g;
+  private placeholderRegex = /{{\s*([\w-]+)\s*=\s*(?:"([^"]*)"|(\d+))\s*}}/g;
 
   private templateUpdateToken = 0;
   private templateUpdateJobs = new Map<string, TemplateUpdateJob>();
@@ -76,6 +77,41 @@ export class CanvasService {
       const filtered = cards.filter(c => c.canvasId === currentCanvas.id);
       this.cardsSubject.next(filtered);
     });
+
+    this.cardStorageService.reloaded$.subscribe(() => this.syncWithReloadedData());
+  }
+
+  /** Another tab saved changes: replace what is open here if it was edited or deleted there. */
+  private syncWithReloadedData() {
+    const canvases = this.cardStorageService.getCanvases();
+    this.canvasesSubject.next(canvases);
+    const canvas = this.selectedCanvasSubject.value;
+    const freshCanvas = canvases.find(c => c.id === canvas.id) ?? canvases[0];
+    if (this.isEdited(canvas, freshCanvas)) {
+      this.selectedCanvasSubject.next(freshCanvas);
+    }
+
+    const cards = this.selectedCardsSubject.value;
+    const freshCards = cards.flatMap(card => this.cardStorageService.getCardById(card.id) ?? []);
+    if (freshCards.length !== cards.length || freshCards.some((card, i) => this.isEdited(cards[i], card))) {
+      this.selectedCardsSubject.next(freshCards);
+      this.selectedCardSubject.next(freshCards.length === 1 ? freshCards[0] : null);
+    }
+
+    const template = this.selectedTemplateSubject.value;
+    if (template) {
+      const freshTemplate = this.cardStorageService.getTemplateById(template.id) ?? null;
+      if (!freshTemplate || this.isEdited(template, freshTemplate)) {
+        this.selectedTemplateSubject.next(freshTemplate);
+      }
+    }
+  }
+
+  /** Compare what the user can edit. Hashes are recalculated in the background and don't count. */
+  private isEdited(before: object, after: object): boolean {
+    const content = (item: object) =>
+      stableStringify({ ...item, hashValue: null, hashUpToDate: null, templateHash: null });
+    return content(before) !== content(after);
   }
 
   private loadCardsForCanvas(canvas: Canvas) {
@@ -166,7 +202,7 @@ export class CanvasService {
   updateSelectedVariableFontSize(key: string, size: number | null) {
     const selected = this.selectedCardSubject.value;
     if (selected) {
-      if (size === null || Number.isNaN(size)) {
+      if (size === null || !(size > 0)) {
         delete selected.variableFontSizes[key];
       } else {
         selected.variableFontSizes[key] = size;
@@ -228,7 +264,7 @@ export class CanvasService {
 
   updateTemplateHtml(html: string) {
     const template = this.selectedTemplateSubject.value;
-    if (template) {
+    if (template && template.templateHtml !== html) {
       const oldHtml = template.templateHtml;
       const oldKeys = this.getPlaceholderKeys(oldHtml);
       template.templateHtml = html;
@@ -297,7 +333,7 @@ export class CanvasService {
     this.placeholderRegex.lastIndex = 0;
     while ((match = this.placeholderRegex.exec(template.templateHtml)) !== null) {
       const key = match[1];
-      const defaultVal = match[2] ?? match[0].split('=')[1].trim();
+      const defaultVal = match[2] ?? match[3];
       newDefaults[key] = defaultVal;
     }
 
@@ -309,7 +345,6 @@ export class CanvasService {
       templateId: template.id,
       newTemplateHtml,
       newKeys,
-      removed,
       renameMap,
       newDefaults,
       cards: allCards,
@@ -379,12 +414,8 @@ export class CanvasService {
       }
     }
 
-    for (const key of job.removed) {
-      if (!job.renameMap[key]) {
-        delete updatedVariables[key];
-        delete updatedFontSizes[key];
-      }
-    }
+    // Values of removed placeholders stay on the card. A placeholder also counts as removed while it
+    // is half-typed in the editor, so deleting its value here would lose the user's text.
 
     return new Card(
       card.name,
@@ -429,10 +460,9 @@ export class CanvasService {
     return newCanvas;
   }
 
-  importCanvas(payload: any): Canvas | null {
-    if (!payload) return null;
-
-    const canvasData = payload.canvas ?? payload;
+  /** Throws an Error with a message for the user, and saves nothing, if the payload is not valid. */
+  importCanvas(payload: unknown): Canvas {
+    const { canvas: canvasData, templates, cards } = readCanvasImport(payload);
     const importedCanvas = new Canvas(
       canvasData.name ?? 'Imported Canvas',
       canvasData.cardWidth ?? undefined,
@@ -451,7 +481,6 @@ export class CanvasService {
     this.canvasesSubject.next(canvases);
     this.cardStorageService.saveCanvases(canvases);
 
-    const templates = Array.isArray(payload.templates) ? payload.templates : [];
     const templateIdMap = new Map<string, Template>();
     const templateOriginalIdMap = new Map<string, Template>();
 
@@ -475,7 +504,6 @@ export class CanvasService {
       }
     });
 
-    const cards = Array.isArray(payload.cards) ? payload.cards : [];
     cards.forEach((c: any, index: number) => {
       const cardName = c?.name && c.name.trim().length > 0 ? c.name : `Imported Card ${index + 1}`;
       const cardHtmlFromPayload = c?.templateHtml;

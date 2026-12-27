@@ -5,6 +5,8 @@ import { CanvasBlockComponent } from './components/canvas-block/canvas-block.com
 import { TemplatesBlockComponent } from './components/templates-block/templates-block.component';
 import { ImagesLibraryComponent } from '../images-library/images-library.component';
 import { AliasLibraryComponent } from '../alias-library/alias-library.component';
+import { LocalStorageWriterService } from '../services/local-storage-writer.service';
+import { CardStorageService } from '../services/card-storage.service';
 import { LoggingModalComponent } from '../shared/logging-modal/logging-modal.component';
 
 @Component({
@@ -23,6 +25,8 @@ import { LoggingModalComponent } from '../shared/logging-modal/logging-modal.com
   styleUrls: ['./generate.component.css']
 })
 export class GenerateComponent {
+  readonly hasUnsavedChanges$;
+  showDamagedDataWarning: boolean;
   activeTab: 'canvas' | 'images' | 'aliases' = 'canvas';
   showLoggingModal = false;
   
@@ -41,10 +45,15 @@ export class GenerateComponent {
   private dragStartX = 0;
   private dragStartWidth = 0;
 
+  constructor(storageWriter: LocalStorageWriterService, cardStorage: CardStorageService) {
+    this.showDamagedDataWarning = cardStorage.damagedKeys.length > 0;
+    this.hasUnsavedChanges$ = storageWriter.hasUnsavedChanges$;
+  }
+
   get gridTemplateColumns(): string {
     const left = this.showProperties ? `${this.leftWidth}px` : `${this.collapsedRailWidth}px`;
     const right = this.showTemplates ? `${this.rightWidth}px` : `${this.collapsedRailWidth}px`;
-    return `${left} ${this.dividerWidth}px 1fr ${this.dividerWidth}px ${right}`;
+    return `${left} ${this.dividerWidth}px minmax(0, 1fr) ${this.dividerWidth}px ${right}`;
   }
 
   toggleProperties(): void {
