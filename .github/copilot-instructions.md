@@ -146,6 +146,7 @@ Layout recalculated in `canvas-block.component.ts:updateCardPages()`.
 - Fallback → `/generate`
 
 ## Pitfalls
+- A new window over the page must register with `OpenWindowsService`, or Ctrl+X in it deletes the selected cards
 - Don't add external stylesheets to templates - PDF export won't capture them
 - Canvas IDs must match between templates/cards, or items won't display
 - Model ID counters are module-scoped statics - shared across all instances

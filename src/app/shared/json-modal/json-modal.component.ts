@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { OpenWindowsService } from '../../services/open-windows.service';
 import {
   Component,
   Input,
@@ -29,6 +30,8 @@ export class JsonModalComponent implements AfterViewInit, OnChanges, OnDestroy {
   private editor: any = null;
   private loaderStarted = false;
   editorReady = false;
+
+  constructor(private openWindows: OpenWindowsService) {}
 
   ngAfterViewInit(): void {
     if (this.visible) {
@@ -199,6 +202,7 @@ export class JsonModalComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   private lockBodyScroll(locked: boolean): void {
+    this.openWindows.set(this, locked);
     if (typeof document === 'undefined') return;
     const body = document.body;
     if (!body) return;

@@ -6,6 +6,7 @@ import { Card } from '../../../models/card.model';
 import { Template } from '../../../models/template.model';
 import { JsonModalComponent } from '../../../shared/json-modal/json-modal.component';
 import { LoggingService } from '../../../services/logging.service';
+import { OpenWindowsService } from '../../../services/open-windows.service';
 import { parseJson, readTemplateImport } from '../../../shared/import-validation';
 
 @Component({
@@ -30,7 +31,8 @@ export class TemplatesBlockComponent {
   constructor(
     private canvasService: CanvasService,
     private cardStorageService: CardStorageService,
-    private loggingService: LoggingService
+    private loggingService: LoggingService,
+    private openWindows: OpenWindowsService
   ) {
     this.cardStorageService.templates$.subscribe((templates: Template[]) => (this.templates = templates));
     this.canvasService.cards$.subscribe((cards: Card[]) => (this.cards = cards));
@@ -140,7 +142,9 @@ export class TemplatesBlockComponent {
 
   @HostListener('document:keydown', ['$event'])
   async handleGlobalKeydown(event: KeyboardEvent): Promise<void> {
-    if (this.isEditableTarget(event.target)) {
+    // Inside a shadow root, event.target is only the host. The path has the real element.
+    const target = event.composedPath()[0] ?? event.target;
+    if (this.openWindows.isAnyOpen || this.isEditableTarget(target)) {
       return;
     }
 

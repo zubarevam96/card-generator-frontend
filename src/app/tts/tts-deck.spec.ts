@@ -56,6 +56,12 @@ describe('planDeck', () => {
     expect(fileNameFrom('???')).toBe('deck');
   });
 
+  it('shortens a long name between whole characters', () => {
+    const letter = '\u{20000}'; // Takes two UTF-16 units
+    const { url } = plan(1, { deckName: 'a' + letter.repeat(100), imageBaseUrl: 'https://x.test' }).sheets[0];
+    expect(decodeURIComponent(url)).toBe(`https://x.test/a${letter.repeat(79)}-1.png`);
+  });
+
   it.each([
     ['deckName', ' '],
     ['filename', 'a/b'],
@@ -96,7 +102,7 @@ describe('imageAddress', () => {
     expect(imageAddress(base)('a 1.png')).toBe(expected);
   });
 
-  it.each(['', 'images', './images', 'C:', 'C:images', '\\\\server\\share', 'file://server/x', 'ftp://x.test', 'data:,', 'javascript:1', 'https://', 'https://x.test/?a=1', 'https://x.test/#a', 'C:/a|b', 5 as any])(
+  it.each(['', 'images', './images', 'C:', 'C:images', '\\\\server\\share', 'file://server/x', 'ftp://x.test', 'data:,', 'javascript:1', 'https://', 'https://x.test/?a=1', 'https://x.test/#a', 'C:/a|b', 'C:/a/../b', 'C:\\a\\..', '/a/./b', 5 as any])(
     'refuses %j',
     base => {
       expect(() => imageAddress(base)).toThrow('imageBaseUrl');

@@ -46,6 +46,12 @@ select {
   font-size: 13px;
 }
 
+.copies-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .cards {
   flex: 0 1 auto;
   min-height: 80px;

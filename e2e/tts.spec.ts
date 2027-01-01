@@ -127,8 +127,9 @@ test('a deck can be exported from the window', async ({ app }) => {
 
   await app.page.getByLabel('Folder or web address').fill('C:\\Games');
   await app.page.getByLabel('Card back').selectOption('Card 3');
+  await app.button('Set all to 0').click();
+  await expect(app.page.getByRole('spinbutton', { name: 'Card 2' })).toHaveValue('0');
   await app.page.getByRole('spinbutton', { name: 'Card 1' }).fill('2');
-  await app.page.getByRole('spinbutton', { name: 'Card 2' }).fill('0');
   const { files } = await download(app, 3, () => app.button('Download deck').click());
   await expect(app.page.locator('app-tts-export .message')).toContainText('Downloaded: Spells-back.png');
   const [deck] = JSON.parse(files['Spells.json'].toString()).ObjectStates;

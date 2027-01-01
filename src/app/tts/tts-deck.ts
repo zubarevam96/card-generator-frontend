@@ -231,13 +231,18 @@ export function imageAddress(base: string): (file: string) => string {
       'imageBaseUrl must be an http(s) address or an absolute folder such as C:/Games/MyDeck',
     );
   }
+  if (path.split('/').some((part) => part === '.' || part === '..')) {
+    throw new Error('imageBaseUrl must be the full path of a folder, without . or .. parts');
+  }
   // TTS reads the rest as a plain path, so spaces and other characters stay as they are.
   const folder = path.replace(/\/*$/, '/').replace(/^\//, '');
   return (file) => `file:///${folder}${file}`;
 }
 
 export function fileNameFrom(deckName: string): string {
-  return deckName.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'deck';
+  const name = deckName.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '');
+  // Cut between whole characters: half of one cannot be part of a web address.
+  return Array.from(name).slice(0, 80).join('') || 'deck';
 }
 
 function checkFileName(filename: string): string {

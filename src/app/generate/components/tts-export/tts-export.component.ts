@@ -1,10 +1,11 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Canvas } from '../../../models/canvas.model';
 import { Card } from '../../../models/card.model';
 import { CanvasService } from '../../../services/canvas.service';
+import { OpenWindowsService } from '../../../services/open-windows.service';
 import { TtsExportService } from '../../../tts/tts-export.service';
 
 /** Window that collects the settings of a Tabletop Simulator deck. */
@@ -15,7 +16,7 @@ import { TtsExportService } from '../../../tts/tts-export.service';
   templateUrl: './tts-export.component.html',
   styleUrls: ['./tts-export.component.css']
 })
-export class TtsExportComponent implements OnInit {
+export class TtsExportComponent implements OnInit, OnDestroy {
   @Input() cards: Card[] = [];
   @Input() canvas = new Canvas();
   @Output() close = new EventEmitter<void>();
@@ -27,11 +28,24 @@ export class TtsExportComponent implements OnInit {
   message = '';
   isExporting = false;
 
-  constructor(private canvasService: CanvasService, private ttsExport: TtsExportService) {}
+  constructor(
+    private canvasService: CanvasService,
+    private ttsExport: TtsExportService,
+    private openWindows: OpenWindowsService
+  ) {}
 
   ngOnInit(): void {
+    this.openWindows.set(this, true);
     this.deckName = this.canvas.name;
-    this.cards.forEach(card => (this.copies[card.id] = 1));
+    this.setAllCopies(1);
+  }
+
+  ngOnDestroy(): void {
+    this.openWindows.set(this, false);
+  }
+
+  setAllCopies(copies: number): void {
+    this.cards.forEach(card => (this.copies[card.id] = copies));
   }
 
   async export(): Promise<void> {

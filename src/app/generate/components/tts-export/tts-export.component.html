@@ -20,7 +20,10 @@
       </select>
     </label>
 
-    <strong>Copies (0 leaves a card out)</strong>
+    <div class="copies-header">
+      <strong>Copies (0 leaves a card out)</strong>
+      <button type="button" class="close-btn" (click)="setAllCopies(0)">Set all to 0</button>
+    </div>
     <div class="cards">
       <ng-container *ngFor="let card of cards">
         <label class="card-row" *ngIf="card.id !== backCardId">
