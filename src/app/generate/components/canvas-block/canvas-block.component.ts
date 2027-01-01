@@ -9,6 +9,7 @@ import { ViewEncapsulation } from '@angular/core';
 import { Canvas } from '../../../models/canvas.model';
 import { CardStorageService } from '../../../services/card-storage.service';
 import { JsonModalComponent } from '../../../shared/json-modal/json-modal.component';
+import { TtsExportComponent } from '../tts-export/tts-export.component';
 import { AliasService } from '../../../services/alias.service';
 import { LoggingService } from '../../../services/logging.service';
 import { parseJson } from '../../../shared/import-validation';
@@ -17,7 +18,7 @@ import { sanitizeCardHtml } from '../../../shared/sanitize-card-html';
 @Component({
   selector: 'app-canvas-block',
   standalone: true,
-  imports: [CommonModule, JsonModalComponent],
+  imports: [CommonModule, JsonModalComponent, TtsExportComponent],
   templateUrl: './canvas-block.component.html',
   styleUrls: ['./canvas-block.component.css'],
   encapsulation: ViewEncapsulation.ShadowDom
@@ -34,6 +35,7 @@ export class CanvasBlockComponent {
   cardsPerRowNum: number = 1;
   rowsPerPageNum: number = 1;
   templates: Template[] = [];
+  showTtsExport = false;
   showJsonModal = false;
   jsonModalTitle = '';
   jsonModalContent = '';

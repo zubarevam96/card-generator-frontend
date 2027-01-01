@@ -1,18 +1,25 @@
 import { Injectable } from '@angular/core';
-import { saveAs } from 'file-saver';
 import { toPng } from 'html-to-image';
 import { PDFDocument } from 'pdf-lib';
 import { Card } from '../models/card.model';
 import { Canvas } from '../models/canvas.model';
 import { AliasService } from './alias.service';
 import { LoggingService } from './logging.service';
+import { DownloadService } from './download.service';
+import { ImagePreparationService, TRANSPARENT_PIXEL } from './image-preparation.service';
+import { serializeError, waitForNextFrame, withTimeout } from '../shared/export-utils';
 import { sanitizeCardHtml } from '../shared/sanitize-card-html';
 
 @Injectable({
   providedIn: 'root'
 })
 export class PdfExportService {
-  constructor(private aliasService: AliasService, private loggingService: LoggingService) {}
+  constructor(
+    private aliasService: AliasService,
+    private loggingService: LoggingService,
+    private imagePreparation: ImagePreparationService,
+    private downloads: DownloadService
+  ) {}
 
   /**
    * Export cards to PDF based on Canvas dimensions
@@ -71,7 +78,7 @@ export class PdfExportService {
       return await this.createMultiPagePdf(pages, canvas, cardsPerRow, filename);
     } catch (error) {
       this.loggingService.log('exporting', 'error', 'PDF export failed', {
-        error: this.serializeError(error)
+        error: serializeError(error)
       });
       throw error;
     }
@@ -106,10 +113,10 @@ export class PdfExportService {
           totalPages: pages.length,
           cardCount: pageCards.length
         });
-        await this.waitForNextFrame();
+        await waitForNextFrame();
         const prepareStart = performance.now();
-        const failedImages = await this.withTimeout(
-          this.prepareImages(container),
+        const failedImages = await withTimeout(
+          this.imagePreparation.prepareImages(container),
           8000,
           `prepare images for page ${pageIndex + 1}/${pages.length}`
         );
@@ -126,11 +133,11 @@ export class PdfExportService {
           durationMs: Math.round(performance.now() - prepareStart)
         });
         try {
-          const dataUrl = await this.withTimeout(
+          const dataUrl = await withTimeout(
             toPng(container, {
             backgroundColor: '#ffffff',
             cacheBust: true,
-            imagePlaceholder: this.transparentPixel(),
+            imagePlaceholder: TRANSPARENT_PIXEL,
               skipFonts: true,
             pixelRatio: Math.max(2, Math.floor((window as any).devicePixelRatio || 2)),
             width: canvas.canvasWidth,
@@ -152,7 +159,7 @@ export class PdfExportService {
           this.loggingService.log('exporting', 'error', 'Failed to render PDF page', {
             pageIndex,
             cardIds: pageCards.map(card => card.id),
-            error: this.serializeError(error)
+            error: serializeError(error)
           });
           throw error;
         }
@@ -165,7 +172,7 @@ export class PdfExportService {
     const pdfBuffer = new ArrayBuffer(pdfBytes.byteLength);
     new Uint8Array(pdfBuffer).set(pdfBytes);
     const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
-    this.triggerDownload(blob, `${filename}.pdf`);
+    this.downloads.triggerDownload(blob, `${filename}.pdf`);
 
     this.loggingService.log('exporting', 'info', 'PDF export completed', {
       pages: pages.length,
@@ -378,214 +385,5 @@ export class PdfExportService {
       bytes[i] = binary.charCodeAt(i);
     }
     return bytes;
-  }
-
-  private waitForNextFrame(): Promise<void> {
-    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-  }
-
-  private withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error(`Timed out after ${timeoutMs}ms: ${label}`));
-      }, timeoutMs);
-
-      promise
-        .then((result) => {
-          clearTimeout(timer);
-          resolve(result);
-        })
-        .catch((error) => {
-          clearTimeout(timer);
-          reject(error);
-        });
-    });
-  }
-
-  private async prepareImages(container: HTMLElement): Promise<string[]> {
-    const images = Array.from(container.querySelectorAll('img'));
-    const failed: string[] = [];
-
-    await Promise.all(
-      images.map(async (img) => {
-        const src = img.getAttribute('src') ?? '';
-        if (!src) return;
-
-        img.setAttribute('crossorigin', 'anonymous');
-        img.setAttribute('referrerpolicy', 'no-referrer');
-
-        const ok = await this.preloadImage(src);
-        if (!ok) {
-          failed.push(src);
-          img.setAttribute('src', this.transparentPixel());
-        }
-      })
-    );
-
-    const failedBackgrounds = await this.prepareBackgroundImages(container);
-    failed.push(...failedBackgrounds);
-
-    return failed;
-  }
-
-  private async prepareBackgroundImages(container: HTMLElement): Promise<string[]> {
-    const elements = Array.from(container.querySelectorAll<HTMLElement>('*'));
-    if (elements.length === 0) return [];
-
-    const usage = new Map<string, HTMLElement[]>();
-    for (const element of elements) {
-      const style = getComputedStyle(element);
-      const background = style.backgroundImage;
-      if (!background || background === 'none') continue;
-
-      const urls = this.extractCssUrls(background);
-      for (const url of urls) {
-        if (!usage.has(url)) usage.set(url, []);
-        usage.get(url)?.push(element);
-      }
-    }
-
-    if (usage.size === 0) return [];
-
-    const failed: string[] = [];
-    await Promise.all(
-      Array.from(usage.keys()).map(async (url) => {
-        const ok = await this.preloadImage(url);
-        if (!ok) {
-          failed.push(url);
-          const targets = usage.get(url) ?? [];
-          for (const target of targets) {
-            target.style.backgroundImage = 'none';
-          }
-        }
-      })
-    );
-
-    return failed;
-  }
-
-  private extractCssUrls(value: string): string[] {
-    const urls: string[] = [];
-    const regex = /url\((['"]?)(.*?)\1\)/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(value))) {
-      if (match[2]) urls.push(match[2]);
-    }
-    return urls;
-  }
-
-  private preloadImage(src: string, timeoutMs: number = 5000): Promise<boolean> {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.referrerPolicy = 'no-referrer';
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        resolve(false);
-      }, timeoutMs);
-      img.onload = () => resolve(true);
-      img.onerror = () => resolve(false);
-      img.src = src;
-      const finalize = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(ok);
-      };
-      img.onload = () => finalize(true);
-      img.onerror = () => finalize(false);
-    });
-  }
-
-  private transparentPixel(): string {
-    return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
-  }
-
-  private triggerDownload(blob: Blob, filename: string): void {
-    try {
-      saveAs(blob, filename);
-      this.loggingService.log('exporting', 'debug', 'Triggered download with FileSaver', {
-        filename,
-        bytes: blob.size
-      });
-      return;
-    } catch (error) {
-      this.loggingService.log('exporting', 'error', 'FileSaver download failed, using fallback', {
-        error: this.serializeError(error)
-      });
-    }
-
-    const navigatorWithLegacyDownload = window.navigator as Navigator & {
-      msSaveOrOpenBlob?: (blobData: Blob, defaultName?: string) => boolean;
-    };
-
-    if (navigatorWithLegacyDownload.msSaveOrOpenBlob) {
-      navigatorWithLegacyDownload.msSaveOrOpenBlob(blob, filename);
-      return;
-    }
-
-    const url = URL.createObjectURL(blob);
-    let clicked = false;
-
-    try {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      link.rel = 'noopener noreferrer';
-      link.style.display = 'none';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      clicked = true;
-    } catch (error) {
-      this.loggingService.log('exporting', 'error', 'Anchor download failed, trying new-tab fallback', {
-        error: this.serializeError(error)
-      });
-    }
-
-    if (!clicked) {
-      // No 'noopener' here: with it, window.open returns null even when the tab opens.
-      const opened = window.open(url, '_blank');
-      if (!opened) {
-        this.loggingService.log('exporting', 'error', 'Browser blocked PDF download fallback', {
-          filename
-        });
-        URL.revokeObjectURL(url);
-        throw new Error('Browser blocked PDF download. Please allow downloads/pop-ups for this site.');
-      }
-    }
-
-    // Revoke asynchronously so browsers can start the download first.
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-  }
-
-  private serializeError(error: unknown): { message?: string; stack?: string; name?: string; raw?: string; type?: string; targetSrc?: string } {
-    if (error instanceof Error) {
-      return {
-        name: error.name,
-        message: error.message,
-        stack: error.stack
-      };
-    }
-
-    if (error instanceof Event) {
-      const target = error.target as HTMLImageElement | null;
-      return {
-        type: error.type,
-        targetSrc: target?.src
-      };
-    }
-
-    if (typeof error === 'string') {
-      return { raw: error };
-    }
-
-    try {
-      return { raw: JSON.stringify(error) };
-    } catch {
-      return { raw: String(error) };
-    }
   }
 }

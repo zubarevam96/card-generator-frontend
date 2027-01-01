@@ -7,6 +7,7 @@
             <button class="secondary-btn" (click)="importCanvasFromText()">Paste JSON</button>
             <button class="export-btn" (click)="exportCanvasJson()">Export JSON</button>
             <button class="export-btn" (click)="exportToPdf()" [disabled]="cards.length === 0">Export to PDF</button>
+            <button class="export-btn" (click)="showTtsExport = true" [disabled]="cards.length === 0">Export to TTS</button>
         </div>
     </div>
 
@@ -78,6 +79,13 @@
                 [innerHTML]="getPreviewSafeHtml()"
         ></div>
     </div>
+
+    <app-tts-export
+            *ngIf="showTtsExport"
+            [cards]="cards"
+            [canvas]="canvas"
+            (close)="showTtsExport = false"
+    ></app-tts-export>
 
     <app-json-modal
             [visible]="showJsonModal"

@@ -1,0 +1,39 @@
+<div class="backdrop" (click)="close.emit()">
+  <form class="window" (click)="$event.stopPropagation()" (ngSubmit)="export()">
+    <h4>Export to Tabletop Simulator</h4>
+
+    <label>Deck name <input name="deckName" [(ngModel)]="deckName" /></label>
+    <label>
+      Folder or web address of the images
+      <input name="imageBaseUrl" [(ngModel)]="imageBaseUrl" placeholder="C:/Games/MyDeck" />
+    </label>
+    <p class="hint">
+      Put the downloaded images there and the .json file in Documents/My Games/Tabletop Simulator/Saves/Saved
+      Objects. Images in a local folder are visible only to you: for multiplayer use a web address, or upload
+      them with the Cloud Manager in the game.
+    </p>
+    <label>
+      Card back
+      <select name="backCardId" [(ngModel)]="backCardId">
+        <option value="">Plain</option>
+        <option *ngFor="let card of cards" [value]="card.id">{{ card.name }}</option>
+      </select>
+    </label>
+
+    <strong>Copies (0 leaves a card out)</strong>
+    <div class="cards">
+      <ng-container *ngFor="let card of cards">
+        <label class="card-row" *ngIf="card.id !== backCardId">
+          <span>{{ card.name }}</span>
+          <input type="number" min="0" [name]="'copies-' + card.id" [(ngModel)]="copies[card.id]" />
+        </label>
+      </ng-container>
+    </div>
+
+    <p class="message" role="status">{{ message }}</p>
+    <div class="actions">
+      <button type="button" class="close-btn" (click)="close.emit()">Close</button>
+      <button type="submit" [disabled]="isExporting">{{ isExporting ? 'Exporting…' : 'Download deck' }}</button>
+    </div>
+  </form>
+</div>

@@ -1,6 +1,6 @@
 # Card Generator
 
-> A browser app that lays out printable cards from HTML templates and exports them to PDF. There is no server: everything is stored in the visitor's own browser.
+> A browser app that lays out printable cards from HTML templates and exports them to PDF or to decks for Tabletop Simulator. There is no server: everything is stored in the visitor's own browser.
 
 This guide is for AI agents and scripts that use the app on behalf of the person at the keyboard. You need a browser that can run JavaScript on the page. Without one, you can still write the JSON described below for the person to import by hand.
 
@@ -25,6 +25,7 @@ Open the app, then call `window.cardGenerator`. Every function takes one object,
 | `create_cards` | `templateId`, `cards` | Adds cards; missing variables use the template defaults |
 | `update_card` | `cardId`, `name`, `variables`, `variableFontSizes` | Changes one card; anything left out is kept |
 | `export_pdf` | `filename` (optional) | Downloads the selected canvas as a PDF; `missingImages` in the result lists images that could not be loaded |
+| `export_tts` | `imageBaseUrl`, and optionally `deckName`, `filename`, `cards`, `backCardId`, `scale`, `maxSheetSize`, `cardsPerSheet`, `format` | Downloads cards of the selected canvas as a Tabletop Simulator deck: see below |
 
 In browsers with WebMCP, the same tools are registered on `document.modelContext`.
 
@@ -50,13 +51,45 @@ await cardGenerator.create_cards({
 await cardGenerator.export_pdf({ filename: 'spells' });
 ```
 
+## Decks for Tabletop Simulator
+
+`export_tts` makes one deck. Call it once per deck, with different `cards`, to make several decks from one canvas.
+
+```js
+const { cards } = await cardGenerator.get_state();
+const id = (name) => cards.find((card) => card.name === name).id;
+
+await cardGenerator.export_tts({
+  deckName: 'Spells',
+  imageBaseUrl: 'C:/Games/Spells', // or 'https://example.com/spells'
+  cards: [{ cardId: id('Spark'), copies: 4 }, { cardId: id('Gust') }],
+  backCardId: id('Card back'),
+});
+```
+
+It downloads several files: `Spells-back.png`, the face sheets `Spells-1.png`, `Spells-2.png` and so on, and `Spells.json`. The browser may ask the person to allow multiple downloads. The result has:
+
+- `downloaded`: the names of all files. `jsonFile`, `back` and `sheets` describe them one by one.
+- `sheets`: for each sheet its `file`, `url`, `columns`, `rows`, `cellWidth`, `cellHeight` (pixels) and `cardIds` in the order of the cells, left to right and top to bottom. The last cell shows the back and is never a card.
+- `cards`: the number of cards in the deck with all copies, and `missingImages`: images that could not be loaded.
+
+To use the deck, put the images at `imageBaseUrl` under exactly these names and the JSON in `Documents/My Games/Tabletop Simulator/Saves/Saved Objects`. It is then in the game under Objects > Saved Objects.
+
+- **The app uploads nothing.** With a local folder, only the person hosting sees the cards. For multiplayer, host the images on the web and pass that address, or spawn the deck from a local folder, upload the files with Modding > Cloud Manager in the game, and save the deck again.
+- Leave out `cards` for one of each card on the canvas. The back is never part of the deck.
+- Put only cards with the same back in one deck. Without `backCardId` the back is plain blue.
+- `scale` is the number of image pixels per card pixel, 3 by default. It is lowered for sheets over `maxSheetSize`, 4096 by default, so check `cellWidth`. For sharper cards use a smaller `cardsPerSheet`; 14 keeps the full scale for the default card size. A sheet holds at most 69 cards.
+- The game keeps web images in a cache. When you change cards, use a new `filename`.
+- The game rounds the corners of the cards, so keep text away from them.
+
 ## Writing templates
 
 - Give every placeholder a default in double quotes, numbers included: `{{title="Spell name"}}`, `{{cost="3"}}`. Keys may use latin letters, digits, `_` and `-`. Values can be in any language.
-- Use inline styles. External stylesheets and web fonts do not reach the PDF.
-- Set `font-family`, `color`, `text-align` and heading margins on your own elements. Without them the PDF picks up the page's styles and looks different from the preview.
+- Use inline styles. External stylesheets and web fonts do not reach the exports.
+- Set `font-family`, `color`, `text-align` and heading margins on your own elements. Without them the exports pick up the page's styles and look different from the preview.
 - Make the outer element `height:100%; box-sizing:border-box` so that it fills the card.
-- Use `data:` URLs for images where you can. Images on other sites are dropped from the PDF if that site blocks cross-origin loading.
+- Use `data:` URLs for images where you can. Images on other sites are dropped from the exports if that site blocks cross-origin loading.
+- Inline `<svg>` works, but `<use>` is removed without a message, so repeat the shapes instead. Ids, such as those of gradients, are shared by all cards on the page: give them different names in cards that look different, or the preview and the PDF show the first one everywhere.
 - Scripts, event handler attributes, `<noscript>` and iframes are rejected.
 
 ## JSON format

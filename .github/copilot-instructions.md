@@ -1,12 +1,12 @@
 # Card Generator Frontend - AI Coding Guide
 
 ## Project Overview
-Angular 20 application for generating printable card sheets with customizable templates. Think "magic card creator" - users define templates with variables, create card instances, and export to PDF for printing.
+Angular 20 application for generating printable card sheets with customizable templates. Think "magic card creator" - users define templates with variables, create card instances, and export to PDF for printing or to decks for Tabletop Simulator.
 
 ## Architecture
 
 ### Core Data Flow
-- **Canvas** → **Templates** → **Cards** → **PDF Export**
+- **Canvas** → **Templates** → **Cards** → **PDF Export** or **Tabletop Simulator export**
 - Canvas defines page dimensions and card layout (A4 sheets with multiple cards)
 - Templates are reusable HTML designs with `{{variable}}` placeholders
 - Cards are template instances with filled-in variable values
@@ -16,6 +16,7 @@ Angular 20 application for generating printable card sheets with customizable te
 ```
 generate/
   ├── canvas-block/          # Visual card preview & PDF export (uses ShadowDOM)
+  ├── tts-export/            # Window for the Tabletop Simulator export
   ├── properties-block/      # Editing panel with 3 sub-tabs
   │   ├── canvas-properties/   # Page dimensions & spacing
   │   ├── template-properties/ # Template HTML editor
@@ -94,6 +95,14 @@ The `/templates` folder contains JSON exports with canvas + templates + cards. I
 4. `jspdf` combines into multi-page PDF
 
 **Critical**: Canvas Block uses `ViewEncapsulation.ShadowDom` to isolate card styles from app styles during rendering.
+
+## Tabletop Simulator Export Workflow
+- `tts/tts-deck.ts`: pure logic only (sheet grid, card ids, image addresses, saved object JSON, checking settings). No DOM, so keep it covered by unit tests
+- `tts/tts-export.service.ts`: renders each card on its own with `html-to-image`, draws it into its cell and downloads the files
+- `generate/components/tts-export/`: the window that collects the settings
+- The agent tool is `export_tts` in `agent/agent-api.service.ts`, described in `public/llms.txt`
+
+`ImagePreparationService` (removes images that cannot be loaded) and `DownloadService` are shared with the PDF export.
 
 ## Development Workflow
 
