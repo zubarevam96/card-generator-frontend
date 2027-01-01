@@ -53,6 +53,18 @@ npm run e2e
 
 Both run on every pull request. Test invalid input as well as the normal case. A test marked `test.fail` describes a known bug: it reports an error once the bug is fixed, so that you remember to remove the mark.
 
+## Tabletop Simulator
+
+**Export to TTS** makes a deck for [Tabletop Simulator](https://www.tabletopsimulator.com) from the cards of the open canvas. Choose the number of copies of each card (0 leaves it out), a card back, and the folder or web address where the images will be. Then:
+
+1. Move the downloaded images to that place, without renaming them.
+2. Move the downloaded `.json` file to `Documents/My Games/Tabletop Simulator/Saves/Saved Objects`.
+3. In the game, spawn the deck from Objects > Saved Objects.
+
+Images in a local folder are visible only to the person hosting the game. For multiplayer, host the images on the web and export with that address. You can also spawn the deck from the local folder, upload the files with Modding > Cloud Manager in the game, and save the deck again. The app itself uploads nothing.
+
+Scripts and AI agents can do the same with `cardGenerator.export_tts`, see `public/llms.txt`.
+
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.

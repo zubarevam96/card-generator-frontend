@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { CardStorageService } from '../services/card-storage.service';
 import { PdfExportService } from '../services/pdf-export.service';
+import { TtsExportService } from '../tts/tts-export.service';
 import { AgentApiService } from './agent-api.service';
 
 const file = (changes: object = {}) => ({
@@ -80,5 +81,46 @@ describe('AgentApiService', () => {
     await api.import_canvas(file());
     vi.spyOn(TestBed.inject(PdfExportService), 'exportCardsToPdf').mockResolvedValue(['https://x.test/a.png']);
     expect((await api.export_pdf()).missingImages).toEqual(['https://x.test/a.png']);
+  });
+
+  describe('export_tts', () => {
+    const cards = ['A', 'B', 'Back'].map(name => ({ name, templateId: 't' }));
+    let exportDeck: any;
+    let ids: string[];
+
+    beforeEach(async () => {
+      exportDeck = vi.spyOn(TestBed.inject(TtsExportService), 'exportDeck').mockResolvedValue({ sheets: [] } as any);
+      await api.import_canvas(file({ cards }));
+      ids = (await api.get_state()).cards.map((card: any) => card.id);
+    });
+
+    it('takes every card once, except the back, and names the deck after the canvas', async () => {
+      const result = await api.export_tts({ imageBaseUrl: 'C:/x', backCardId: ids[2] });
+      const [deck, , settings, back] = exportDeck.mock.calls[0];
+      expect(deck.map((item: any) => [item.card.name, item.copies])).toEqual([['A', 1], ['B', 1]]);
+      expect(settings.deckName).toBe('Spells');
+      expect(back.name).toBe('Back');
+      expect(result.cards).toBe(2);
+    });
+
+    it('keeps the order and copies that were asked for', async () => {
+      const chosen = [{ cardId: ids[1], copies: 3 }, { cardId: ids[0] }];
+      expect((await api.export_tts({ imageBaseUrl: 'C:/x', cards: chosen })).cards).toBe(4);
+      expect(exportDeck.mock.calls[0][0].map((item: any) => [item.card.name, item.copies])).toEqual([['B', 3], ['A', 1]]);
+    });
+
+    it.each([
+      ['no address', () => ({ imageBaseUrl: undefined }), 'imageBaseUrl'],
+      ['an unknown option', () => ({ copies: 3 }), 'does not take copies'],
+      ['an unknown card option', () => ({ cards: [{ cardId: ids[0], count: 3 }] }), 'does not take count'],
+      ['an unknown card', () => ({ cards: [{ cardId: 'x' }] }), 'No card with id x'],
+      ['an unknown back', () => ({ backCardId: 'x' }), 'No card with id x'],
+      ['a card listed twice', () => ({ cards: [{ cardId: ids[0] }, { cardId: ids[0] }] }), 'listed twice'],
+      ['the back among the cards', () => ({ cards: [{ cardId: ids[0] }], backCardId: ids[0] }), 'cannot also be'],
+      ['cards that are not a list', () => ({ cards: 'all' }), 'array of objects']
+    ])('refuses %s', async (_name, input, message) => {
+      await expect(api.export_tts({ imageBaseUrl: 'C:/x', ...input() })).rejects.toThrow(message);
+      expect(exportDeck).not.toHaveBeenCalled();
+    });
   });
 });

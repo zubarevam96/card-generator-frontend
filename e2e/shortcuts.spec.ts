@@ -49,9 +49,7 @@ test('without a selection, copying leaves the clipboard alone', async ({ app }) 
   expect(await app.clipboard()).toBe('mine');
 });
 
-// Known bugs. These tests are expected to fail; remove `.fail` once the bug is fixed.
-
-test.fail('cutting in the JSON window does not delete the selected card', async ({ app }) => {
+test('cutting in the JSON window does not delete the selected card', async ({ app }) => {
   await app.button('Export JSON').click();
   await app.page.locator('app-canvas-block .CodeMirror').click();
   await app.page.keyboard.press('Control+x');
@@ -59,6 +57,62 @@ test.fail('cutting in the JSON window does not delete the selected card', async 
   await expect(app.cards).toHaveCount(2, { timeout: 500 });
 });
 
+test.describe('in the Tabletop Simulator window', () => {
+  const deckName = 'app-tts-export input[name=deckName]';
+
+  test('cutting, copying and pasting in a field belong to the text', async ({ app }) => {
+    await app.page.keyboard.press('Control+c');
+    await expect.poll(() => app.clipboard()).toContain('"type": "card"');
+    await app.button('Export to TTS').click();
+    const field = app.page.locator(deckName);
+    await field.click();
+    await app.page.keyboard.press('Control+a');
+    await app.page.keyboard.press('Control+v');
+    await expect(field).toHaveValue(/"type": "card"/);
+
+    await field.fill('My deck');
+    await app.page.keyboard.press('Control+a');
+    await app.page.keyboard.press('Control+c');
+    await expect.poll(() => app.clipboard()).toBe('My deck');
+
+    await field.fill('Other deck');
+    await app.page.keyboard.press('Control+a');
+    await app.page.keyboard.press('Control+x');
+    await expect(field).toHaveValue('');
+    await expect.poll(() => app.clipboard()).toBe('Other deck');
+    await app.page.waitForTimeout(300);
+    await expect(app.cards).toHaveText(['Fireball', 'Ice']);
+    expect(await app.saved('savedCards')).toHaveLength(2);
+  });
+
+  test('shortcuts outside a field do nothing until it is closed', async ({ app }) => {
+    await app.page.keyboard.press('Control+c');
+    await expect.poll(() => app.clipboard()).toContain('"type": "card"');
+    const card = await app.clipboard();
+    // Right after opening, on one of its buttons, and after a click on its background
+    const places = [
+      () => app.button('Export to TTS').click(),
+      () => app.button('Set all to 0').click(),
+      () => app.page.locator('app-tts-export h4').click()
+    ];
+    for (const go of places) {
+      await go();
+      // The window opens and closes a frame after the click.
+      await expect(app.page.locator('app-tts-export .window')).toBeVisible();
+      await app.page.keyboard.press('Control+v');
+      await app.page.keyboard.press('Control+x');
+      await app.page.waitForTimeout(300);
+      await expect(app.cards).toHaveText(['Fireball', 'Ice']);
+      expect(await app.clipboard()).toBe(card);
+    }
+    await app.button('Close').click();
+    await expect(app.page.locator('app-tts-export')).toHaveCount(0);
+    await app.page.keyboard.press('Control+x');
+    await expect(app.cards).toHaveText(['Ice']);
+  });
+});
+
+// A known bug. This test is expected to fail; remove `.fail` once the bug is fixed.
 test.fail('copying works with a Russian keyboard layout', async ({ app }) => {
   await app.setClipboard('old');
   await app.page.evaluate(() =>

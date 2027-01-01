@@ -7,6 +7,8 @@ import { AliasService } from '../services/alias.service';
 import { CanvasService } from '../services/canvas.service';
 import { CardStorageService } from '../services/card-storage.service';
 import { PdfExportService } from '../services/pdf-export.service';
+import { MAX_CARDS_PER_SHEET, MAX_DECK_SIZE } from '../tts/tts-deck';
+import { TtsExportService } from '../tts/tts-export.service';
 
 type Input = Record<string, any>;
 
@@ -43,6 +45,7 @@ export class AgentApiService {
     private storage: CardStorageService,
     private aliases: AliasService,
     private pdfExport: PdfExportService,
+    private ttsExport: TtsExportService,
   ) {}
 
   private readonly tools: AgentTool[] = [
@@ -148,6 +151,60 @@ export class AgentApiService {
       description: 'Render all cards of the selected canvas and download them as a PDF.',
       inputSchema: schema({ filename: text('File name without .pdf') }),
       run: (input) => this.exportPdf(input),
+    },
+    {
+      name: 'export_tts',
+      description:
+        'Render cards of the selected canvas as a deck for Tabletop Simulator. Downloads the face ' +
+        'sheets, the card back and a saved object JSON that points to them. Nothing is uploaded: ' +
+        'the caller puts the images at imageBaseUrl.',
+      inputSchema: schema(
+        {
+          imageBaseUrl: text(
+            'Where the images will be: an http(s) address, or an absolute local folder such as ' +
+              'C:/Games/MyDeck. Images in a local folder are visible only to the person hosting.',
+          ),
+          deckName: text('Name of the deck in the game; the canvas name by default'),
+          filename: text('Start of the file names: letters, digits, _ and -; the deck name by default'),
+          cards: {
+            type: 'array',
+            minItems: 1,
+            description: 'Cards in deck order; one of each card on the canvas by default',
+            items: schema(
+              {
+                cardId: text('Card id'),
+                copies: { type: 'integer', minimum: 1, maximum: MAX_DECK_SIZE, default: 1 },
+              },
+              ['cardId'],
+            ),
+          },
+          backCardId: text('Card to use as the back of all cards; a plain back by default'),
+          scale: {
+            type: 'number',
+            minimum: 0.5,
+            maximum: 8,
+            default: 3,
+            description: 'Image pixels per card pixel; lowered when a sheet would exceed maxSheetSize',
+          },
+          maxSheetSize: {
+            type: 'integer',
+            minimum: 512,
+            maximum: 8192,
+            default: 4096,
+            description: 'Longest side of an image in pixels. Above 4096 some computers cannot load it',
+          },
+          cardsPerSheet: {
+            type: 'integer',
+            minimum: 1,
+            maximum: MAX_CARDS_PER_SHEET,
+            default: MAX_CARDS_PER_SHEET,
+            description: 'Fewer cards per sheet make more sheets, but sharper cards',
+          },
+          format: { type: 'string', enum: ['png', 'jpeg'], default: 'png' },
+        },
+        ['imageBaseUrl'],
+      ),
+      run: (input) => this.exportTts(input),
     },
   ];
 
@@ -339,6 +396,53 @@ export class AgentApiService {
     return { downloaded: `${filename}.pdf`, cards: cards.length, missingImages };
   }
 
+  private async exportTts(input: Input) {
+    const known = ['imageBaseUrl', 'deckName', 'filename', 'cards', 'backCardId', 'scale'];
+    this.checkInputKeys(input, [...known, 'maxSheetSize', 'cardsPerSheet', 'format'], 'export_tts');
+    const canvas = await this.selectedCanvas();
+    const optional = (key: string) => (input[key] === undefined ? undefined : this.string(input, key));
+    const settings = {
+      imageBaseUrl: this.string(input, 'imageBaseUrl'),
+      deckName: optional('deckName') ?? (canvas.name || 'Deck'),
+      filename: optional('filename'),
+      scale: input['scale'],
+      maxSheetSize: input['maxSheetSize'],
+      cardsPerSheet: input['cardsPerSheet'],
+      format: input['format'],
+    };
+    const backCardId = optional('backCardId');
+    const chosen = input['cards'] === undefined ? undefined : this.list(input, 'cards');
+    chosen?.forEach((item, index) => this.checkInputKeys(item, ['cardId', 'copies'], `cards[${index}]`));
+
+    await this.canvasService.flushPendingTemplateUpdates();
+    const cards = this.cardsOf(canvas);
+    const find = (id: string) => {
+      const card = cards.find((c) => c.id === id);
+      if (!card) throw new Error(`No card with id ${id} on the selected canvas`);
+      return card;
+    };
+    const back = backCardId === undefined ? undefined : find(backCardId);
+    const deck = chosen
+      ? chosen.map((item) => ({ card: find(this.string(item, 'cardId')), copies: item['copies'] ?? 1 }))
+      : cards.filter((card) => card !== back).map((card) => ({ card, copies: 1 }));
+    if (deck.some(({ card }) => card === back)) {
+      throw new Error('The card back cannot also be one of the cards');
+    }
+    if (new Set(deck.map(({ card }) => card)).size < deck.length) {
+      throw new Error('A card is listed twice. Use copies instead');
+    }
+
+    const { sheets, ...result } = await this.ttsExport.exportDeck(deck, canvas, settings, back);
+    return {
+      ...result,
+      cards: deck.reduce((sum, { copies }) => sum + copies, 0),
+      sheets: sheets.map(({ start, count, ...sheet }) => ({
+        ...sheet,
+        cardIds: deck.slice(start, start + count).map(({ card }) => card.id),
+      })),
+    };
+  }
+
   // --- lookups -----------------------------------------------------------------------------------
 
   private selectedCanvas(): Promise<Canvas> {
@@ -416,6 +520,13 @@ export class AgentApiService {
       if (!Number.isFinite(value) || value < 0 || (value === 0 && positive.includes(key))) {
         throw new Error(`canvas.${key} must be a positive number of pixels`);
       }
+    }
+  }
+
+  private checkInputKeys(input: Input, known: string[], label: string): void {
+    const unknown = Object.keys(input).filter((key) => !known.includes(key));
+    if (unknown.length > 0) {
+      throw new Error(`${label} does not take ${unknown.join(', ')}. Known keys: ${known.join(', ')}`);
     }
   }
 
