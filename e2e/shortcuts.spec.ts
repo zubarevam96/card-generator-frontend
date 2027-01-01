@@ -97,6 +97,8 @@ test.describe('in the Tabletop Simulator window', () => {
     ];
     for (const go of places) {
       await go();
+      // The window opens and closes a frame after the click.
+      await expect(app.page.locator('app-tts-export .window')).toBeVisible();
       await app.page.keyboard.press('Control+v');
       await app.page.keyboard.press('Control+x');
       await app.page.waitForTimeout(300);
@@ -104,6 +106,7 @@ test.describe('in the Tabletop Simulator window', () => {
       expect(await app.clipboard()).toBe(card);
     }
     await app.button('Close').click();
+    await expect(app.page.locator('app-tts-export')).toHaveCount(0);
     await app.page.keyboard.press('Control+x');
     await expect(app.cards).toHaveText(['Ice']);
   });
